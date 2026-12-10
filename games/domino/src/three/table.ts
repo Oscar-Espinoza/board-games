@@ -81,7 +81,7 @@ export function buildTable(loader: THREE.TextureLoader, onLoad: () => void) {
       h = y1 - y0,
       d = z1 - z0;
     const g = keep(
-      new RoundedBoxGeometry(w, h, d, 3, Math.min(radius, h / 2.1)),
+      new RoundedBoxGeometry(w, h, d, 2, Math.min(radius, h / 2.1)),
     );
     const mesh = new THREE.Mesh(g, wood(Math.max(w, d), Math.min(w, d), tone));
     mesh.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);

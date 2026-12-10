@@ -101,40 +101,73 @@ const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 const dither = (x: number, y: number, t: number) =>
   t * 16 > BAYER[(y % 4) * 4 + (x % 4)];
 
+function hexToU32(hex: string): number {
+  const n = parseInt(hex.slice(1), 16);
+  const r = (n >> 16) & 255,
+    g = (n >> 8) & 255,
+    b = n & 255;
+  // Little-endian ABGR for Uint32Array view over ImageData.
+  return (255 << 24) | (b << 16) | (g << 8) | r;
+}
+
+let cachedTable: Canvas | null = null;
 /**
  * The table seen from above with its front apron: wood rails, corner cup
  * holders and a dithered leather top. Origin is the table's top-left corner;
  * the leather centre is at (width / 2, RAIL + FELT.y * U).
  */
 export function tableSprite(): Canvas {
+  if (cachedTable) return cachedTable;
   const fx = FELT.x * U,
     fy = FELT.y * U;
   const w = fx * 2 + RAIL * 2,
     h = fy * 2 + RAIL * 2;
-  const [c, ctx] = canvas(w, h + APRON);
+  const totalH = h + APRON;
+  const [c, ctx] = canvas(w, totalH);
+  const img = ctx.createImageData(w, totalH);
+  const px = new Uint32Array(img.data.buffer);
+  const put = (x: number, y: number, col: number) => {
+    px[y * w + x] = col;
+  };
+  const fill = (
+    x0: number,
+    y0: number,
+    rw: number,
+    rh: number,
+    col: number,
+  ) => {
+    for (let y = y0; y < y0 + rh; y++) {
+      const row = y * w;
+      for (let x = x0; x < x0 + rw; x++) px[row + x] = col;
+    }
+  };
   // Leather: three tones, ordered dither, warmer in the lamp light at the centre.
-  const leather = ['#7e4a26', '#945a2f', '#a86b3a', '#b87a45'];
-  for (let y = 0; y < fy * 2; y++)
+  const leather = ['#7e4a26', '#945a2f', '#a86b3a', '#b87a45'].map(hexToU32);
+  for (let y = 0; y < fy * 2; y++) {
+    const dy = (y - fy) / fy;
+    const dy2 = dy * dy;
+    const row = (RAIL + y) * w + RAIL;
     for (let x = 0; x < fx * 2; x++) {
-      const dx = (x - fx) / fx,
-        dy = (y - fy) / fy;
+      const dx = (x - fx) / fx;
       const light =
         0.95 -
-        (dx * dx + dy * dy) * 0.42 +
+        (dx * dx + dy2) * 0.42 +
         (noise(x >> 2, y >> 2) - 0.5) * 0.18 +
         (noise(x, y) - 0.5) * 0.08;
       const v = Math.max(0, Math.min(2.999, light * 3));
       const tone = Math.floor(v) + (dither(x, y, v % 1) ? 1 : 0);
-      rect(ctx, leather[Math.min(3, tone)], RAIL + x, RAIL + y);
+      px[row + x] = leather[tone > 3 ? 3 : tone];
     }
+  }
   // Worn scuffs.
+  const scuff = hexToU32('#c08650');
   for (let i = 0; i < 26; i++) {
     const x = RAIL + 10 + Math.floor(noise(i, 7) * (fx * 2 - 20)),
       y = RAIL + 6 + Math.floor(noise(i, 11) * (fy * 2 - 12));
-    rect(ctx, '#c08650', x, y, 2 + Math.floor(noise(i, 3) * 4), 1);
+    fill(x, y, 2 + Math.floor(noise(i, 3) * 4), 1, scuff);
   }
   // Rails: planks with streaked grain, lit outer edge, dark inner lip.
-  const wood = ['#4f2b14', '#5f3519', '#6f411f', '#7f4d26'];
+  const wood = ['#4f2b14', '#5f3519', '#6f411f', '#7f4d26'].map(hexToU32);
   const plank = (
     x0: number,
     y0: number,
@@ -142,7 +175,8 @@ export function tableSprite(): Canvas {
     ph: number,
     along: 'x' | 'y',
   ) => {
-    for (let y = 0; y < ph; y++)
+    for (let y = 0; y < ph; y++) {
+      const row = (y0 + y) * w + x0;
       for (let x = 0; x < pw; x++) {
         const a = along === 'x' ? x : y,
           b = along === 'x' ? y : x;
@@ -154,33 +188,36 @@ export function tableSprite(): Canvas {
             1 + grain * 3 - (noise(a >> 4, b >> 2) > 0.93 ? 1.5 : 0),
           ),
         );
-        rect(ctx, wood[Math.floor(v)], x0 + x, y0 + y);
+        px[row + x] = wood[Math.floor(v)];
       }
+    }
   };
   plank(0, 0, w, RAIL, 'x');
   plank(0, h - RAIL, w, RAIL, 'x');
   plank(0, RAIL, RAIL, h - RAIL * 2, 'y');
   plank(w - RAIL, RAIL, RAIL, h - RAIL * 2, 'y');
   // Mitred corners.
+  const mitre = hexToU32('#3b200e');
   for (let i = 0; i < RAIL; i++) {
-    rect(ctx, '#3b200e', i, i);
-    rect(ctx, '#3b200e', w - 1 - i, i);
-    rect(ctx, '#3b200e', i, h - 1 - i);
-    rect(ctx, '#3b200e', w - 1 - i, h - 1 - i);
+    put(i, i, mitre);
+    put(w - 1 - i, i, mitre);
+    put(i, h - 1 - i, mitre);
+    put(w - 1 - i, h - 1 - i, mitre);
   }
-  rect(ctx, '#9a6436', 1, 0, w - 2, 1);
-  rect(ctx, '#8a5a30', 0, 1, 1, h - 2);
-  rect(ctx, '#8a5a30', w - 1, 1, 1, h - 2);
-  // Inner lip: a dark edge and a soft shadow on the leather.
-  rect(ctx, INK, RAIL - 1, RAIL - 1, fx * 2 + 2, 1);
-  rect(ctx, INK, RAIL - 1, RAIL + fy * 2, fx * 2 + 2, 1);
-  rect(ctx, INK, RAIL - 1, RAIL - 1, 1, fy * 2 + 2);
-  rect(ctx, INK, RAIL + fx * 2, RAIL - 1, 1, fy * 2 + 2);
-  ctx.globalAlpha = 0.35;
-  rect(ctx, '#1a0c05', RAIL, RAIL, fx * 2, 3);
-  rect(ctx, '#1a0c05', RAIL, RAIL, 3, fy * 2);
-  ctx.globalAlpha = 1;
+  const hi = hexToU32('#9a6436');
+  const sideEdge = hexToU32('#8a5a30');
+  const ink = hexToU32(INK);
+  fill(1, 0, w - 2, 1, hi);
+  fill(0, 1, 1, h - 2, sideEdge);
+  fill(w - 1, 1, 1, h - 2, sideEdge);
+  // Inner lip: a dark edge.
+  fill(RAIL - 1, RAIL - 1, fx * 2 + 2, 1, ink);
+  fill(RAIL - 1, RAIL + fy * 2, fx * 2 + 2, 1, ink);
+  fill(RAIL - 1, RAIL - 1, 1, fy * 2 + 2, ink);
+  fill(RAIL + fx * 2, RAIL - 1, 1, fy * 2 + 2, ink);
   // Cup holders sunk into the four corners.
+  const cupRim = hexToU32('#2a170c');
+  const cupDeep = hexToU32('#140a04');
   for (const [cx, cy] of [
     [RAIL / 2, RAIL / 2],
     [w - RAIL / 2, RAIL / 2],
@@ -190,24 +227,30 @@ export function tableSprite(): Canvas {
     for (let y = -7; y <= 7; y++)
       for (let x = -7; x <= 7; x++) {
         const d = x * x + y * y;
-        if (d <= 30) rect(ctx, d > 20 ? '#2a170c' : '#140a04', cx + x, cy + y);
-        else if (d <= 42)
-          rect(ctx, y < 0 ? '#9a6436' : '#3b200e', cx + x, cy + y);
+        if (d <= 30) put(cx + x, cy + y, d > 20 ? cupRim : cupDeep);
+        else if (d <= 42) put(cx + x, cy + y, y < 0 ? hi : mitre);
       }
   // Front apron.
-  for (let y = 0; y < APRON; y++)
+  const apronA = hexToU32('#3f220f');
+  const apronB = hexToU32('#4c2a13');
+  for (let y = 0; y < APRON; y++) {
+    const row = (h + y) * w;
     for (let x = 0; x < w; x++)
-      rect(
-        ctx,
+      px[row + x] =
         y === APRON - 1
-          ? INK
+          ? ink
           : dither(x, y, 0.3 + noise(x >> 3, 5) * 0.4)
-            ? '#3f220f'
-            : '#4c2a13',
-        x,
-        h + y,
-      );
-  rect(ctx, '#2a170c', 0, h, w, 1);
+            ? apronA
+            : apronB;
+  }
+  fill(0, h, w, 1, cupRim);
+  ctx.putImageData(img, 0, 0);
+  // Soft inner shadow on the leather (2 translucent fillRects).
+  ctx.globalAlpha = 0.35;
+  rect(ctx, '#1a0c05', RAIL, RAIL, fx * 2, 3);
+  rect(ctx, '#1a0c05', RAIL, RAIL, 3, fy * 2);
+  ctx.globalAlpha = 1;
+  cachedTable = c;
   return c;
 }
 
@@ -265,26 +308,26 @@ export function recolour(
   if (hue === null) return c;
   const data = ctx.getImageData(0, 0, c.width, c.height);
   const d = data.data;
+  const hShift = hue / 60;
   for (let i = 0; i < d.length; i += 4) {
-    const r = d[i] / 255,
-      g = d[i + 1] / 255,
-      b = d[i + 2] / 255;
-    const max = Math.max(r, g, b),
-      min = Math.min(r, g, b),
-      chroma = max - min;
-    if (!d[i + 3] || max !== g || chroma < 0.08) continue;
+    if (!d[i + 3]) continue;
+    const g = d[i + 1];
+    const r = d[i],
+      b = d[i + 2];
+    if (g < r || g < b) continue;
+    const min = r < b ? r : b;
+    const chroma = g - min;
+    if (chroma < 21) continue;
     const h = 60 * ((b - r) / chroma + 2);
     if (h < 85 || h > 165) continue;
-    // HSV → RGB at the new hue, same value and saturation.
-    const s = chroma / max,
-      v = max;
-    const f = (n: number) => {
-      const k = (n + hue / 60) % 6;
-      return v - v * s * Math.max(0, Math.min(k, 4 - k, 1));
-    };
-    d[i] = f(5) * 255;
-    d[i + 1] = f(3) * 255;
-    d[i + 2] = f(1) * 255;
+    const s = chroma / g;
+    const v = g;
+    const k5 = (5 + hShift) % 6;
+    const k3 = (3 + hShift) % 6;
+    const k1 = (1 + hShift) % 6;
+    d[i] = v * (1 - s * Math.max(0, Math.min(k5, 4 - k5, 1)));
+    d[i + 1] = v * (1 - s * Math.max(0, Math.min(k3, 4 - k3, 1)));
+    d[i + 2] = v * (1 - s * Math.max(0, Math.min(k1, 4 - k1, 1)));
   }
   ctx.putImageData(data, 0, 0);
   return c;

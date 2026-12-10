@@ -144,10 +144,10 @@ export function createTable(
   key.position.set(-8, 34, 12);
   key.target.position.set(0, 0, 1);
   key.castShadow = true;
-  key.shadow.mapSize.setScalar(lite ? 1024 : 2048);
-  key.shadow.bias = -0.0004;
-  key.shadow.normalBias = 0.02;
-  key.shadow.radius = 5;
+  key.shadow.mapSize.setScalar(lite ? 512 : 1024);
+  key.shadow.bias = -0.0005;
+  key.shadow.normalBias = 0.025;
+  key.shadow.radius = 3;
   key.shadow.camera.near = 10;
   key.shadow.camera.far = 70;
   scene.add(key, key.target);
@@ -625,9 +625,15 @@ export function createTable(
   // Screen rectangles of everything you can press, for the HTML button layer.
   const box3 = new THREE.Box3();
   const corner = new THREE.Vector3();
-  let lastRects = '';
+  let lastRects: Record<string, Rect> | null = null;
   function rectOf(o: THREE.Object3D): Rect {
-    box3.setFromObject(o);
+    // Use the mesh's precomputed local boundingBox instead of traversing geometry vertices every frame.
+    if (o instanceof THREE.Mesh && o.geometry) {
+      if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+      box3.copy(o.geometry.boundingBox!).applyMatrix4(o.matrixWorld);
+    } else {
+      box3.setFromObject(o);
+    }
     let x0 = Infinity,
       y0 = Infinity,
       x1 = -Infinity,
@@ -654,15 +660,34 @@ export function createTable(
       h: Math.round(y1 - y0),
     };
   }
+  function rectsEqual(a: Record<string, Rect> | null, b: Record<string, Rect>) {
+    if (!a) return false;
+    const ak = Object.keys(a),
+      bk = Object.keys(b);
+    if (ak.length !== bk.length) return false;
+    for (let i = 0; i < ak.length; i++) {
+      const k = ak[i];
+      const ra = a[k],
+        rb = b[k];
+      if (
+        !rb ||
+        ra.x !== rb.x ||
+        ra.y !== rb.y ||
+        ra.w !== rb.w ||
+        ra.h !== rb.h
+      )
+        return false;
+    }
+    return true;
+  }
   function emitRects() {
     const rects: Record<string, Rect> = {};
     for (const [id, m] of rackMeshes) rects[`rack:${id}`] = rectOf(m);
     for (const [end, m] of ghosts) rects[`ghost:${end}`] = rectOf(m);
     for (const k of ['pass', 'arrange'] as const) rects[k] = rectOf(buttons[k]);
     rects.gauge = rectOf(gauge);
-    const json = JSON.stringify(rects);
-    if (json !== lastRects) {
-      lastRects = json;
+    if (!rectsEqual(lastRects, rects)) {
+      lastRects = rects;
       onRects(rects);
     }
   }

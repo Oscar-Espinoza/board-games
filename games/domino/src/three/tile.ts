@@ -4,7 +4,7 @@ import { backTextures, faceTextures } from './textures.js';
 
 /** A tile is 2 long (x), 1 wide (z) and THICK tall (y); its face points +y. */
 export const THICK = 0.42;
-const geometry = new RoundedBoxGeometry(2, THICK, 1, 4, 0.09);
+const geometry = new RoundedBoxGeometry(2, THICK, 1, 2, 0.09);
 type Ivory = THREE.MeshPhysicalMaterial | THREE.MeshStandardMaterial;
 const physical = () =>
   new THREE.MeshPhysicalMaterial({

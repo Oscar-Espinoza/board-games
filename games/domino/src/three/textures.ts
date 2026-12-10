@@ -3,8 +3,8 @@ import { SPOTS } from '../spots.js';
 
 /** Canvas-drawn textures: tile faces, carved plaques, and the painted art loader. */
 
-const W = 512,
-  H = 256;
+const W = 256,
+  H = 128;
 
 function canvas(w: number, h: number) {
   const c = document.createElement('canvas');
@@ -27,21 +27,27 @@ function pipCentres(near: number, far: number) {
   );
 }
 
-/** Aged ivory with a faint mottle, shared by faces and backs. */
+/** Aged ivory with a faint mottle, painted once and blitted onto every face and back. */
+let ivoryBase: HTMLCanvasElement | null = null;
 function ivory(ctx: CanvasRenderingContext2D) {
-  const g = ctx.createLinearGradient(0, 0, W, H);
-  g.addColorStop(0, '#f2eee1');
-  g.addColorStop(0.6, '#ebe5d2');
-  g.addColorStop(1, '#e0d8c0');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, W, H);
-  for (let i = 0; i < 900; i++) {
-    ctx.fillStyle = `rgba(${120 + Math.random() * 40},${95 + Math.random() * 30},60,${Math.random() * 0.035})`;
-    const r = 2 + Math.random() * 14;
-    ctx.beginPath();
-    ctx.arc(Math.random() * W, Math.random() * H, r, 0, Math.PI * 2);
-    ctx.fill();
+  if (!ivoryBase) {
+    const [base, bx] = canvas(W, H);
+    const g = bx.createLinearGradient(0, 0, W, H);
+    g.addColorStop(0, '#f2eee1');
+    g.addColorStop(0.6, '#ebe5d2');
+    g.addColorStop(1, '#e0d8c0');
+    bx.fillStyle = g;
+    bx.fillRect(0, 0, W, H);
+    for (let i = 0; i < 450; i++) {
+      bx.fillStyle = `rgba(${120 + Math.random() * 40},${95 + Math.random() * 30},60,${Math.random() * 0.035})`;
+      const r = 1 + Math.random() * 7;
+      bx.beginPath();
+      bx.arc(Math.random() * W, Math.random() * H, r, 0, Math.PI * 2);
+      bx.fill();
+    }
+    ivoryBase = base;
   }
+  ctx.drawImage(ivoryBase, 0, 0);
 }
 
 const faces = new Map<
@@ -82,7 +88,7 @@ export function faceTextures(near: number, far: number) {
   }
   // Black inlaid divider across the tile.
   ctx.fillStyle = '#030303';
-  ctx.fillRect(W / 2 - 5, H * 0.08, 10, H * 0.84);
+  ctx.fillRect(W / 2 - 2.5, H * 0.08, 5, H * 0.84);
 
   // Bump: pips sit in a shallow bevelled well, slightly domed in the middle.
   const [b, bx] = canvas(W, H);
@@ -100,7 +106,7 @@ export function faceTextures(near: number, far: number) {
     bx.fill();
   }
   bx.fillStyle = '#404040';
-  bx.fillRect(W / 2 - 5, H * 0.08, 10, H * 0.84);
+  bx.fillRect(W / 2 - 2.5, H * 0.08, 5, H * 0.84);
 
   // Roughness (green channel): matte pips so no light ever greys them.
   const [r, rx] = canvas(W, H);
@@ -119,7 +125,7 @@ export function faceTextures(near: number, far: number) {
       ctx2.arc(x, y, R * 1.02, 0, Math.PI * 2);
       ctx2.fill();
     }
-    ctx2.fillRect(W / 2 - 5, H * 0.08, 10, H * 0.84);
+    ctx2.fillRect(W / 2 - 2.5, H * 0.08, 5, H * 0.84);
   }
 
   const out = {
