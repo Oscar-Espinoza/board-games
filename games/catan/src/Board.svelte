@@ -203,13 +203,34 @@
   let panning = $state(false);
   let dragged = false,
     pinchDistance = 0;
+  let cachedCTM: DOMMatrix | null = null;
+  let pendingView: { zoom: number; x: number; y: number } | null = null;
+  let viewFrame = 0;
+  function commitView() {
+    viewFrame = 0;
+    if (!pendingView) return;
+    zoom = pendingView.zoom;
+    offsetX = pendingView.x;
+    offsetY = pendingView.y;
+    pendingView = null;
+  }
+  function scheduleView(next: { zoom: number; x: number; y: number }) {
+    pendingView = next;
+    if (!viewFrame) viewFrame = requestAnimationFrame(commitView);
+  }
+  function currentView() {
+    return pendingView ?? { zoom, x: offsetX, y: offsetY };
+  }
+  function invCTM() {
+    if (!cachedCTM) cachedCTM = map.getScreenCTM()?.inverse() ?? null;
+    return cachedCTM;
+  }
   function changeZoom(value: number, cursor?: { x: number; y: number }) {
     stopEffects();
+    const cur = currentView();
     const next = Math.max(1, Math.min(3, value));
     if (next === 1) {
-      zoom = 1;
-      offsetX = 0;
-      offsetY = 0;
+      scheduleView({ zoom: 1, x: 0, y: 0 });
       return;
     }
     const bounds = map.viewBox.baseVal;
@@ -217,37 +238,43 @@
       x: bounds.x + bounds.width / 2,
       y: bounds.y + bounds.height / 2,
     };
-    const matrix = map.getScreenCTM();
-    if (cursor && matrix) {
-      const point = map.createSVGPoint();
-      point.x = cursor.x;
-      point.y = cursor.y;
-      anchor = point.matrixTransform(matrix.inverse());
+    const inv = invCTM();
+    if (cursor && inv) {
+      anchor = {
+        x: cursor.x * inv.a + cursor.y * inv.c + inv.e,
+        y: cursor.x * inv.b + cursor.y * inv.d + inv.f,
+      };
     }
-    offsetX = anchor.x - ((anchor.x - offsetX) * next) / zoom;
-    offsetY = anchor.y - ((anchor.y - offsetY) * next) / zoom;
-    zoom = next;
+    scheduleView({
+      zoom: next,
+      x: anchor.x - ((anchor.x - cur.x) * next) / cur.zoom,
+      y: anchor.y - ((anchor.y - cur.y) * next) / cur.zoom,
+    });
   }
   function pan(dx: number, dy: number) {
-    if (zoom <= 1) return;
+    const cur = currentView();
+    if (cur.zoom <= 1) return;
     stopEffects();
-    const matrix = map.getScreenCTM()?.inverse();
+    const matrix = invCTM();
     if (!matrix) return;
     const v = map.viewBox.baseVal;
-    offsetX = Math.max(
-      v.x + v.width * 0.25 - (v.x + v.width) * zoom,
-      Math.min(
-        v.x + v.width * 0.75 - v.x * zoom,
-        offsetX + dx * matrix.a + dy * matrix.c,
+    scheduleView({
+      zoom: cur.zoom,
+      x: Math.max(
+        v.x + v.width * 0.25 - (v.x + v.width) * cur.zoom,
+        Math.min(
+          v.x + v.width * 0.75 - v.x * cur.zoom,
+          cur.x + dx * matrix.a + dy * matrix.c,
+        ),
       ),
-    );
-    offsetY = Math.max(
-      v.y + v.height * 0.25 - (v.y + v.height) * zoom,
-      Math.min(
-        v.y + v.height * 0.75 - v.y * zoom,
-        offsetY + dx * matrix.b + dy * matrix.d,
+      y: Math.max(
+        v.y + v.height * 0.25 - (v.y + v.height) * cur.zoom,
+        Math.min(
+          v.y + v.height * 0.75 - v.y * cur.zoom,
+          cur.y + dx * matrix.b + dy * matrix.d,
+        ),
       ),
-    );
+    });
   }
   function distance() {
     const [a, b] = [...pointers.values()];
@@ -255,6 +282,7 @@
   }
   function down(e: PointerEvent) {
     if (e.button !== 0) return;
+    cachedCTM = null;
     if (!pointers.size) dragged = false;
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointers.size === 2) {
@@ -302,11 +330,13 @@
   }
   onMount(() => {
     const observer = new ResizeObserver(() => {
+      cachedCTM = null;
       stopEffects();
     });
     observer.observe(map);
     return () => {
       cancelCharge();
+      if (viewFrame) cancelAnimationFrame(viewFrame);
       observer.disconnect();
       stopEffects();
       audio.close();
@@ -417,6 +447,11 @@
     priv = $derived(view.private),
     board = $derived(pub.board),
     legal = $derived(priv.legalActions);
+  const hexPolygons = $derived(
+    board.hexes.map((h) =>
+      h.vertices.map((v: number) => point(v).join(',')).join(' '),
+    ),
+  );
   const turnButtons = ['BUY_DEVELOPMENT', 'END_TURN'] as const,
     buildButtons = ['BUILD_ROAD', 'BUILD_SETTLEMENT', 'BUILD_CITY'] as const;
   const bankTrades = $derived(
@@ -988,7 +1023,7 @@
       tabindex="0"
       onwheel={(e) => {
         e.preventDefault();
-        changeZoom(zoom * Math.exp(-e.deltaY * 0.001), {
+        changeZoom(currentView().zoom * Math.exp(-e.deltaY * 0.001), {
           x: e.clientX,
           y: e.clientY,
         });
@@ -1116,6 +1151,26 @@
             </g>
           {/each}
         {:else}
+          <!-- Native SVG shadow shapes avoid full-SVG software drop-shadow blurs on every pan/zoom frame. -->
+          <g
+            aria-hidden="true"
+            transform="translate(0 7)"
+            fill="#042f46"
+            stroke="#042f46"
+            stroke-width="11"
+            stroke-linejoin="round"
+            opacity="0.48"
+            >{#each hexPolygons as pts}<polygon points={pts} />{/each}</g
+          >
+          <g
+            aria-hidden="true"
+            transform="translate(0 2)"
+            fill="#80603d"
+            stroke="#80603d"
+            stroke-width="9"
+            stroke-linejoin="round"
+            >{#each hexPolygons as pts}<polygon points={pts} />{/each}</g
+          >
           <!-- Keep the island bounds available to accepted dice effects. -->
           <g
             class="shore"
@@ -1123,24 +1178,25 @@
             stroke="#f0d69d"
             stroke-width="9"
             stroke-linejoin="round"
-            >{#each board.hexes as h}<polygon
-                points={h.vertices
-                  .map((v: number) => point(v).join(','))
-                  .join(' ')}
-              />{/each}</g
+            >{#each hexPolygons as pts}<polygon points={pts} />{/each}</g
           >
           {#each board.hexes as h, i}
             {@const c = hexCenter(h)}
             <polygon
               data-hex={i}
-              points={h.vertices
-                .map((v: number) => point(v).join(','))
-                .join(' ')}
+              points={hexPolygons[i]}
               fill={`url(#terrain-${h.resource ?? 5})`}
               stroke="#f4da9c"
               stroke-width="3.5"
             />
             {#if h.number}<circle
+                cx={c[0] + 1}
+                cy={c[1] + 2}
+                r="16"
+                fill="#2c2519"
+                opacity="0.45"
+                pointer-events="none"
+              /><circle
                 cx={c[0]}
                 cy={c[1]}
                 r="16"
@@ -1286,6 +1342,13 @@
               >
                 <path
                   d="M0-20 17-10 17 11 0 21-17 11-17-10Z"
+                  transform="translate(1 2)"
+                  fill="#042737"
+                  opacity="0.55"
+                  pointer-events="none"
+                />
+                <path
+                  d="M0-20 17-10 17 11 0 21-17 11-17-10Z"
                   fill="#083348"
                   stroke="#d8a95c"
                   stroke-width="2"
@@ -1352,12 +1415,17 @@
               data-piece={'building-' + v}
               transform={'translate(' + p[0] + ' ' + p[1] + ') scale(1.25)'}
               ><path
+                d={buildingPath(building.city)}
+                transform="translate(1 3)"
+                fill="#142b36"
+                opacity="0.55"
+                pointer-events="none"
+              /><path
                 class="built"
                 d={buildingPath(building.city)}
                 fill={colors[building.color]}
                 stroke={colors[building.color]}
                 stroke-width=".5"
-                style="filter:drop-shadow(1px 3px 1px #142b36aa)"
               /><path
                 pointer-events="none"
                 d={buildingPath(building.city)}
@@ -2119,7 +2187,6 @@
     overflow: hidden;
     user-select: none;
     touch-action: none;
-    filter: drop-shadow(0 7px 4px #042f46a0);
   }
   .table > svg text {
     font-family: Georgia, serif;
@@ -2128,16 +2195,6 @@
   .number-token {
     stroke: #ba9756;
     stroke-width: 0.55;
-    filter: drop-shadow(1px 2px 1px #2c251999);
-  }
-  .shore {
-    filter: drop-shadow(0 2px 0 #80603d);
-  }
-  .harbor {
-    filter: drop-shadow(1px 2px 1px #042737bb);
-  }
-  .road-side {
-    filter: drop-shadow(1px 2px 1px #18241477);
   }
   .target {
     cursor: pointer;
