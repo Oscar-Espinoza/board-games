@@ -29,7 +29,7 @@ export const powerHint: Record<Power, () => string> = {
 
 export const promptHint: Record<Prompt['kind'], () => string> = {
   sage: m.ls_sage_hint,
-  journalist: m.ls_journalist_hint,
+  journalist: m.ls_guess_hint,
   revenant: m.ls_revenant_hint,
 };
 

@@ -19,7 +19,8 @@ import {
 import type { Locale } from '../paraglide/runtime.js';
 
 export type MessageFn = (
-  inputs?: Record<string, unknown>,
+  // Paraglide messages with required placeholders are contravariant in `inputs`.
+  inputs?: any,
   options?: { locale?: Locale },
 ) => string;
 
