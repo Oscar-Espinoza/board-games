@@ -59,61 +59,92 @@ function sourceForEvent(
 
 export function playerOverviews(
   state: PublicState,
+  features: Feature[],
   playerIds: string[],
 ): PlayerOverview[] {
   const scores = playerIds.map(
     (id) => (state.scores[id]?.[0] ?? 0) + (state.scores[id]?.[1] ?? 0),
   );
   const high = Math.max(0, ...scores);
-  const featureByNode = new Map(
-    state.features.flatMap((feature) =>
-      feature.nodes.map((node) => [node, feature] as const),
-    ),
-  );
+  const featureByNode = new Map<string, Feature>();
+  for (const feature of features)
+    for (const n of feature.nodes) featureByNode.set(n, feature);
+
+  // Single O(F + E) pass across figures and events instead of O(P * (F + 4E)).
+  const perPlayer = new Map<
+    string,
+    {
+      standard: number;
+      large: number;
+      abbots: number;
+      farmers: number;
+      builderActive: boolean;
+      pigActive: boolean;
+      placedTiles: number;
+      messages: number;
+      extraTurns: number;
+      points: Record<ScoreSource, number>;
+    }
+  >();
+  for (const id of playerIds) {
+    perPlayer.set(id, {
+      standard: 0,
+      large: 0,
+      abbots: 0,
+      farmers: 0,
+      builderActive: false,
+      pigActive: false,
+      placedTiles: 0,
+      messages: 0,
+      extraTurns: 0,
+      points: emptyPoints(),
+    });
+  }
+  for (const figure of state.figures) {
+    const acc = perPlayer.get(figure.owner);
+    if (!acc) continue;
+    if (figure.type === 'meeple') acc.standard++;
+    else if (figure.type === 'large') acc.large++;
+    else if (figure.type === 'abbot') acc.abbots++;
+    if (figure.attachment === 'builder') acc.builderActive = true;
+    else if (figure.attachment === 'pig') acc.pigActive = true;
+    if (featureByNode.get(`${figure.tile}/${figure.region}`)?.kind === 'field')
+      acc.farmers++;
+  }
+  for (const event of state.events) {
+    if (!event.player) continue;
+    const acc = perPlayer.get(event.player);
+    if (!acc) continue;
+    if (event.kind === 'place') acc.placedTiles++;
+    else if (event.kind === 'message') acc.messages++;
+    else if (event.kind === 'extra') acc.extraTurns++;
+    const source = sourceForEvent(event);
+    if (source) acc.points[source] += event.points!;
+  }
 
   return playerIds.map((id, index) => {
-    const figures = state.figures.filter((figure) => figure.owner === id);
-    const standard = figures.filter((figure) => figure.type === 'meeple');
-    const large = figures.filter((figure) => figure.type === 'large');
-    const abbots = figures.filter((figure) => figure.type === 'abbot');
-    const farmers = figures.filter(
-      (figure) =>
-        featureByNode.get(`${figure.tile}/${figure.region}`)?.kind === 'field',
-    ).length;
-    const breakdown = emptyPoints();
-    for (const event of state.events) {
-      if (event.player !== id) continue;
-      const source = sourceForEvent(event);
-      if (source) breakdown[source] += event.points!;
-    }
-
+    const acc = perPlayer.get(id)!;
     return {
       id,
       score: scores[index],
       behind: high - scores[index],
-      placedTiles: state.events.filter(
-        (event) => event.kind === 'place' && event.player === id,
-      ).length,
-      standardAvailable: figureSupply('meeple') - standard.length,
-      standardDeployed: standard.length,
-      farmers,
-      largeAvailable: figureSupply('large') - large.length,
-      largeDeployed: large.length,
-      abbotAvailable: figureSupply('abbot') - abbots.length,
-      abbotDeployed: abbots.length,
-      builderActive: figures.some((figure) => figure.attachment === 'builder'),
-      pigActive: figures.some((figure) => figure.attachment === 'pig'),
+      placedTiles: acc.placedTiles,
+      standardAvailable: figureSupply('meeple') - acc.standard,
+      standardDeployed: acc.standard,
+      farmers: acc.farmers,
+      largeAvailable: figureSupply('large') - acc.large,
+      largeDeployed: acc.large,
+      abbotAvailable: figureSupply('abbot') - acc.abbots,
+      abbotDeployed: acc.abbots,
+      builderActive: acc.builderActive,
+      pigActive: acc.pigActive,
       goods: [...(state.goods[id] ?? [0, 0, 0])],
       gold: state.gold[id] ?? 0,
       robberActive:
         state.robbers[id] !== null && state.robbers[id] !== undefined,
-      messages: state.events.filter(
-        (event) => event.kind === 'message' && event.player === id,
-      ).length,
-      extraTurns: state.events.filter(
-        (event) => event.kind === 'extra' && event.player === id,
-      ).length,
-      points: breakdown,
+      messages: acc.messages,
+      extraTurns: acc.extraTurns,
+      points: acc.points,
     };
   });
 }

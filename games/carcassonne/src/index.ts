@@ -16,6 +16,7 @@ import {
   directions,
   goldTiles,
   placements,
+  hasPlacement,
   legalPlacement,
   key,
   node,
@@ -174,7 +175,64 @@ export type State = Landscape & {
   cropMode: '' | 'add' | 'remove';
   winners: string[];
 };
-const clone = <T>(v: T): T => structuredClone(v);
+function cloneState(s: State): State {
+  const board: State['board'] = {};
+  for (const k in s.board) {
+    const t = s.board[k];
+    board[k] = t.ferry ? { ...t, ferry: [t.ferry[0], t.ferry[1]] } : { ...t };
+  }
+  const scores: State['scores'] = {};
+  for (const k in s.scores) scores[k] = [s.scores[k][0], s.scores[k][1]];
+  const goods: State['goods'] = {};
+  for (const k in s.goods) goods[k] = [...s.goods[k]];
+  const robberRewards: State['robberRewards'] = {};
+  for (const k in s.robberRewards)
+    robberRewards[k] = s.robberRewards[k].map((r) => ({ ...r }));
+  return {
+    players: [...s.players],
+    connectedPlayers: [...s.connectedPlayers],
+    config: { ...s.config, modules: [...s.config.modules] },
+    setupVersion: s.setupVersion,
+    ready: [...s.ready],
+    phase: s.phase,
+    stage: s.stage,
+    turn: s.turn,
+    active: s.active,
+    board,
+    figures: s.figures.map((f) => ({ ...f })),
+    magic: { ...s.magic },
+    deck: [...s.deck],
+    current: s.current,
+    discarded: s.discarded,
+    last: s.last,
+    pending: s.pending
+      ? { ...s.pending, options: s.pending.options.map((o) => ({ ...o })) }
+      : null,
+    serial: s.serial,
+    figureSerial: s.figureSerial,
+    events: [...s.events],
+    eventSerial: s.eventSerial,
+    scores,
+    goods,
+    gold: { ...s.gold },
+    goldMap: { ...s.goldMap },
+    robbers: { ...s.robbers },
+    messages: [...s.messages],
+    message: s.message,
+    markers: { ...s.markers },
+    turnPoints: { ...s.turnPoints },
+    robberRewards,
+    queue: [...s.queue],
+    ferryQueue: [...s.ferryQueue],
+    pigQueue: [...s.pigQueue],
+    scoredCities: [...s.scoredCities],
+    extra: s.extra,
+    builderTriggered: s.builderTriggered,
+    flight: s.flight ? { ...s.flight } : null,
+    cropMode: s.cropMode,
+    winners: [...s.winners],
+  };
+}
 /** Every rejection carries the message key the table translates. */
 function fail(): never {
   throw new Error('carc_error');
@@ -396,7 +454,7 @@ function draw(s: State) {
   s.message = null;
   while (s.deck.length) {
     const id = s.deck.shift()!;
-    if (placements(s.board, id).length) {
+    if (hasPlacement(s.board, id)) {
       s.current = id;
       s.queue =
         s.config.modules.includes('robbers') && tiles[id].robber
@@ -592,27 +650,36 @@ function advance(s: State) {
       }
     } else if (s.stage === 'magic') {
       s.stage = 'deploy';
-      const fs = graph(s);
-      if (tiles[s.current!].magic || fs.some((f) => f.mage && f.witch)) {
+      if (
+        s.config.modules.includes('magic') &&
+        (tiles[s.current!].magic ||
+          (s.magic.mage !== null &&
+            s.magic.witch !== null &&
+            graph(s).some((f) => f.mage && f.witch)))
+      ) {
         if (prompt(s, 'magic', who, magicChoices(s))) return;
       }
     } else if (s.stage === 'deploy') {
       s.stage = 'ferries';
       const options = deployments(s, s.last!, who);
       options.push({ kind: 'skip' });
-      if (s.config.modules.includes('abbot'))
-        for (const f of s.figures.filter(
+      if (s.config.modules.includes('abbot')) {
+        const abbots = s.figures.filter(
           (f) => f.owner === who && f.type === 'abbot',
-        )) {
-          const feature = graph(s).find((v) =>
-            v.nodes.includes(node(f.tile, f.region)),
-          )!;
-          options.push({
-            kind: 'retrieve',
-            target: String(f.id),
-            points: points(feature, true),
-          });
+        );
+        if (abbots.length) {
+          const fs = graph(s);
+          for (const f of abbots) {
+            const ref = node(f.tile, f.region);
+            const feature = fs.find((v) => v.nodes.includes(ref))!;
+            options.push({
+              kind: 'retrieve',
+              target: String(f.id),
+              points: points(feature, true),
+            });
+          }
         }
+      }
       if (tiles[s.current!].flight)
         for (const type of types(s, 'road', who, true))
           options.push({ kind: 'fly', figure: type });
@@ -769,7 +836,11 @@ export function createGame(players: string[]): State {
   return {
     players: [...players],
     connectedPlayers: [...players],
-    config: { ...clone(presets.classic), first: 0 },
+    config: {
+      farmers: presets.classic.farmers,
+      modules: [...presets.classic.modules],
+      first: 0,
+    },
     setupVersion: 0,
     ready: [],
     phase: 'setup',
@@ -848,7 +919,7 @@ export function applyAction(
   )
     fail();
   const a = input as Record<string, unknown>;
-  const s = clone(original);
+  const s = cloneState(original);
   if (s.phase === 'setup') {
     if (a.version !== s.setupVersion) fail();
     if (a.type === 'config') {
@@ -1045,41 +1116,96 @@ export function applyAction(
   advance(s);
   return s;
 }
+type PublicView = {
+  players: string[];
+  config: State['config'];
+  setupVersion: number;
+  ready: string[];
+  phase: State['phase'];
+  turn: number;
+  active: string;
+  board: State['board'];
+  figures: State['figures'];
+  magic: State['magic'];
+  current: string | null;
+  remaining: number;
+  discarded: number;
+  last: string | null;
+  pending: State['pending'];
+  scores: State['scores'];
+  goods: State['goods'];
+  gold: State['gold'];
+  goldMap: State['goldMap'];
+  robbers: State['robbers'];
+  flight: State['flight'];
+  message: number | null;
+  events: Event[];
+  winners: string[];
+};
+// Cache per immutable State so multi-seat broadcasts build the shared public snapshot once.
+const publicCache = new WeakMap<State, PublicView>();
+const placementCache = new WeakMap<
+  State,
+  { x: number; y: number; rotation: number }[]
+>();
+function publicView(s: State): PublicView {
+  let cached = publicCache.get(s);
+  if (cached) return cached;
+  const board: State['board'] = {};
+  for (const k in s.board) {
+    const t = s.board[k];
+    board[k] = t.ferry ? { ...t, ferry: [t.ferry[0], t.ferry[1]] } : { ...t };
+  }
+  const scores: State['scores'] = {};
+  for (const k in s.scores) scores[k] = [s.scores[k][0], s.scores[k][1]];
+  const goods: State['goods'] = {};
+  for (const k in s.goods) goods[k] = [...s.goods[k]];
+  cached = {
+    players: [...s.players],
+    config: { ...s.config, modules: [...s.config.modules] },
+    setupVersion: s.setupVersion,
+    ready: [...s.ready],
+    phase: s.phase,
+    turn: s.turn,
+    active: actor(s),
+    board,
+    figures: s.figures.map((f) => ({ ...f })),
+    magic: { ...s.magic },
+    current: s.current,
+    remaining: s.deck.length,
+    discarded: s.discarded,
+    last: s.last,
+    pending: s.pending
+      ? { ...s.pending, options: s.pending.options.map((o) => ({ ...o })) }
+      : null,
+    scores,
+    goods,
+    gold: { ...s.gold },
+    goldMap: { ...s.goldMap },
+    robbers: { ...s.robbers },
+    flight: s.flight ? { ...s.flight } : null,
+    message: s.message,
+    events: [...s.events],
+    winners: [...s.winners],
+  };
+  publicCache.set(s, cached);
+  return cached;
+}
 /** Explicit allowlist: future tile/message order never enters a recipient snapshot. */
 export function playerView(s: State, player: string) {
+  let legal: { x: number; y: number; rotation: number }[] = [];
+  if (s.phase === 'place' && actor(s) === player) {
+    let cached = placementCache.get(s);
+    if (!cached) {
+      cached = placements(s.board, s.current!);
+      placementCache.set(s, cached);
+    }
+    legal = cached;
+  }
   return {
-    public: {
-      players: [...s.players],
-      config: clone(s.config),
-      setupVersion: s.setupVersion,
-      ready: [...s.ready],
-      phase: s.phase,
-      turn: s.turn,
-      active: actor(s),
-      board: clone(s.board),
-      figures: clone(s.figures),
-      magic: clone(s.magic),
-      current: s.current,
-      remaining: s.deck.length,
-      discarded: s.discarded,
-      last: s.last,
-      pending: clone(s.pending),
-      scores: clone(s.scores),
-      goods: clone(s.goods),
-      gold: clone(s.gold),
-      goldMap: clone(s.goldMap),
-      robbers: clone(s.robbers),
-      flight: clone(s.flight),
-      message: s.message,
-      events: clone(s.events),
-      winners: [...s.winners],
-      features: clone(graph(s)),
-    },
+    public: publicView(s),
     private: {
-      placements:
-        s.phase === 'place' && actor(s) === player
-          ? placements(s.board, s.current!)
-          : [],
+      placements: legal,
     },
   };
 }
@@ -1092,7 +1218,7 @@ export const carcassonne: GameDefinition<State, View> = {
   isFinished: (s) => s.phase === 'finished',
   presence: (s, connectedPlayers, replacedPlayer) => {
     if (s.phase !== 'setup') return s;
-    const next = clone(s);
+    const next = cloneState(s);
     next.connectedPlayers = [...connectedPlayers];
     next.ready = next.ready.filter(
       (p) => connectedPlayers.includes(p) && p !== replacedPlayer,

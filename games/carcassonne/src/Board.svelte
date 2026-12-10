@@ -34,6 +34,7 @@
   import {
     figureSupply,
     figureTypes,
+    graph,
     node,
     split,
     points,
@@ -184,12 +185,13 @@
         (ground.b * b[1].x + ground.d * b[1].y),
     ),
   );
+  const features = $derived(graph(p));
   const byNode = $derived(
-    new Map(p.features.flatMap((f) => f.nodes.map((n) => [n, f] as const))),
+    new Map(features.flatMap((f) => f.nodes.map((n) => [n, f] as const))),
   );
   const keeps = $derived(
     new Set(
-      p.features
+      features
         .filter((f) => f.kind === 'city' && f.complete && f.tiles.length >= 3)
         .map(
           (f) =>
@@ -262,16 +264,19 @@
       ),
   );
   const feature = $derived(
-    p.features.find((f) => f.nodes.includes(selected) || f.id === selected),
+    selected
+      ? (byNode.get(selected) ?? features.find((f) => f.id === selected))
+      : undefined,
   );
   const overviewPlayers = $derived(
     playerOverviews(
       p,
+      features,
       players.map((player) => player.id),
     ),
   );
   const overviewFeatures = $derived(
-    watchedFeatures(p.features, playerId, overviewScope),
+    watchedFeatures(features, playerId, overviewScope),
   );
   const options = $derived(
     p.pending?.options.filter(
@@ -549,7 +554,7 @@
   function optionLabel(o: Option) {
     const ref =
       o.target &&
-      p.features.find((f) => f.nodes.includes(o.target!) || f.id === o.target);
+      (byNode.get(o.target) ?? features.find((f) => f.id === o.target));
     let text = t(
       o.kind === 'skip' && p.pending?.kind !== 'deploy'
         ? 'continue'
@@ -607,7 +612,7 @@
       recent = events.filter((e) => e.target).map((e) => split(e.target!).tile);
       const lifted = events
         .filter((e) => e.kind === 'place' && e.target)
-        .flatMap((e) => risingFeatures(p.features, e.target!));
+        .flatMap((e) => risingFeatures(features, e.target!));
       if (lifted.length) {
         rising = lifted;
         audio.play('build', 0.15);

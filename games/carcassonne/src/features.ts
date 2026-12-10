@@ -63,121 +63,231 @@ export const figureTypes = (
   ...(!fly && modules.includes('abbot') ? (['abbot'] as const) : []),
 ];
 export function supply(s: Landscape, who: string, type: Figure['type']) {
-  return (
-    figureSupply(type) -
-    s.figures.filter((f) => f.owner === who && f.type === type).length
-  );
+  let used = 0;
+  for (let i = 0; i < s.figures.length; i++) {
+    const f = s.figures[i];
+    if (f.owner === who && f.type === type) used++;
+  }
+  return figureSupply(type) - used;
 }
 export const node = (tile: string, region: string) => `${tile}/${region}`;
 export function split(ref: string) {
-  const [tile, region] = ref.split('/');
-  return { tile, region };
+  const slash = ref.indexOf('/');
+  return { tile: ref.slice(0, slash), region: ref.slice(slash + 1) };
 }
 export function regionAt(s: Landscape, ref: string): Region {
   const { tile, region } = split(ref);
   return tiles[s.board[tile].id].regions.find((r) => r.id === region)!;
 }
+
+// Precomputed static per-tile lookup tables (tiles never mutate at runtime).
+type TileMeta = {
+  byKindPort: Record<string, (Region | undefined)[]>;
+  hasRiver: boolean;
+  riverPorts: number[] | null;
+};
+const tileMeta: Record<string, TileMeta> = Object.create(null);
+for (const [id, tile] of Object.entries(tiles)) {
+  const byKindPort: Record<string, (Region | undefined)[]> =
+    Object.create(null);
+  let riverPorts: number[] | null = null;
+  for (const r of tile.regions) {
+    if (r.kind === 'river') riverPorts = r.ports;
+    let table = byKindPort[r.kind];
+    if (!table) byKindPort[r.kind] = table = [];
+    for (const p of r.ports) table[p] = r;
+  }
+  tileMeta[id] = {
+    byKindPort,
+    hasRiver: tile.edges.includes('V'),
+    riverPorts,
+  };
+}
+
 export function graph(s: Landscape): Feature[] {
   const regions = new Map<string, { r: Region; p: Placed; k: string }>();
-  for (const [k, p] of Object.entries(s.board))
-    for (const r of tiles[p.id].regions)
-      regions.set(node(k, r.id), { r, p, k });
+  const boardKeys = Object.keys(s.board);
+  for (let i = 0; i < boardKeys.length; i++) {
+    const k = boardKeys[i];
+    const p = s.board[k];
+    const rs = tiles[p.id].regions;
+    for (let j = 0; j < rs.length; j++) {
+      const r = rs[j];
+      if (r.kind === 'river') continue;
+      regions.set(`${k}/${r.id}`, { r, p, k });
+    }
+  }
+
+  // Index figures by tile/region node once: O(M) instead of O(Features * M * Nodes).
+  const figuresByNode = new Map<string, Figure[]>();
+  for (let i = 0; i < s.figures.length; i++) {
+    const f = s.figures[i];
+    const id = `${f.tile}/${f.region}`;
+    let list = figuresByNode.get(id);
+    if (!list) {
+      list = [];
+      figuresByNode.set(id, list);
+    }
+    list.push(f);
+  }
+
   const links = new Map<string, string[]>();
   const openings = new Map<string, number>();
   for (const [id, { r, p, k }] of regions) {
-    const adjacent: string[] = [];
+    const adj: string[] = [];
     let open = 0;
-    for (const port of r.ports) {
-      const side = r.kind === 'field' ? Math.floor(port / 2) : port;
-      const world = (side + p.rotation) % 4;
+    const isField = r.kind === 'field';
+    const ports = r.ports;
+    for (let i = 0; i < ports.length; i++) {
+      const port = ports[i];
+      const side = isField ? port >> 1 : port;
+      const world = (side + p.rotation) & 3;
       const [dx, dy] = directions[world];
-      const otherKey = key(p.x + dx, p.y + dy);
+      const otherKey = `${p.x + dx},${p.y + dy}`;
       const other = s.board[otherKey];
       if (!other) {
         open++;
         continue;
       }
-      const local = (((world + 2 - other.rotation) % 4) + 4) % 4;
-      const targetPort =
-        r.kind === 'field' ? local * 2 + (1 - (port % 2)) : local;
-      const target = tiles[other.id].regions.find(
-        (v) => v.kind === r.kind && v.ports.includes(targetPort),
-      );
-      if (target) adjacent.push(node(otherKey, target.id));
+      const local = (world + 2 - other.rotation + 4) & 3;
+      const targetPort = isField ? local * 2 + (1 - (port & 1)) : local;
+      const target = tileMeta[other.id].byKindPort[r.kind]?.[targetPort];
+      if (target) adj.push(`${otherKey}/${target.id}`);
       else open++;
     }
-    if (r.kind === 'road' && p.ferry?.includes(r.id)) {
-      const other = p.ferry.find((v) => v !== r.id)!;
-      adjacent.push(node(k, other));
+    if (r.kind === 'road' && p.ferry) {
+      if (p.ferry[0] === r.id) adj.push(`${k}/${p.ferry[1]}`);
+      else if (p.ferry[1] === r.id) adj.push(`${k}/${p.ferry[0]}`);
     }
-    links.set(id, adjacent);
+    links.set(id, adj);
     openings.set(id, open);
   }
+
   const seen = new Set<string>();
   const result: Feature[] = [];
+  const byNode = new Map<string, Feature>();
+  const fields: Feature[] = [];
+  const mageRef = s.magic.mage;
+  const witchRef = s.magic.witch;
+
   for (const [id, { r, p }] of regions) {
-    if (seen.has(id) || r.kind === 'river') continue;
+    if (seen.has(id)) continue;
     const nodes: string[] = [];
+    const tileSet = new Set<string>();
+    const figures: Figure[] = [];
+    const strength: Record<string, number> = {};
+    let open = 0;
+    let shields = 0;
+    let g0 = 0,
+      g1 = 0,
+      g2 = 0;
+    let inn = false;
+    let cathedral = false;
+    let mage = false;
+    let witch = false;
+    let minId = id;
+
     const queue = [id];
+    seen.add(id);
     while (queue.length) {
       const v = queue.pop()!;
-      if (seen.has(v)) continue;
-      seen.add(v);
       nodes.push(v);
-      queue.push(...links.get(v)!);
+      if (v < minId) minId = v;
+      if (v === mageRef) mage = true;
+      if (v === witchRef) witch = true;
+
+      const entry = regions.get(v)!;
+      tileSet.add(entry.k);
+      open += openings.get(v)!;
+
+      const vr = entry.r;
+      shields += vr.shields;
+      g0 += vr.goods[0];
+      g1 += vr.goods[1];
+      g2 += vr.goods[2];
+      if (vr.inn) inn = true;
+      if (vr.cathedral) cathedral = true;
+
+      const figs = figuresByNode.get(v);
+      if (figs) {
+        for (let i = 0; i < figs.length; i++) {
+          const f = figs[i];
+          figures.push(f);
+          strength[f.owner] =
+            (strength[f.owner] ?? 0) + (f.type === 'large' ? 2 : 1);
+        }
+      }
+
+      const next = links.get(v)!;
+      for (let i = 0; i < next.length; i++) {
+        const nb = next[i];
+        if (!seen.has(nb)) {
+          seen.add(nb);
+          queue.push(nb);
+        }
+      }
     }
-    const tileKeys = [...new Set(nodes.map((v) => split(v).tile))];
-    let open = nodes.reduce((n, v) => n + openings.get(v)!, 0);
-    const sanctuary = r.kind === 'monastery' || r.kind === 'garden';
-    if (sanctuary) {
+
+    if (r.kind === 'monastery' || r.kind === 'garden') {
+      // O(1) 3x3 neighborhood check instead of O(T) scan over entire board.
       open = 9;
-      for (const q of Object.values(s.board)) if (adjacent(p, q)) open--;
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dx = -1; dx <= 1; dx++)
+          if (s.board[`${p.x + dx},${p.y + dy}`]) open--;
     }
-    const figures = s.figures.filter((f) =>
-      nodes.includes(node(f.tile, f.region)),
-    );
-    const strength: Record<string, number> = {};
-    for (const f of figures)
-      strength[f.owner] =
-        (strength[f.owner] ?? 0) + (f.type === 'large' ? 2 : 1);
-    const max = Math.max(0, ...Object.values(strength));
-    const rs = nodes.map((v) => regions.get(v)!.r);
-    result.push({
-      id: [...nodes].sort()[0],
+
+    let max = 0;
+    const owners = Object.keys(strength);
+    for (let i = 0; i < owners.length; i++) {
+      const v = strength[owners[i]];
+      if (v > max) max = v;
+    }
+    const leaders: string[] = [];
+    if (max > 0) {
+      for (let i = 0; i < owners.length; i++) {
+        if (strength[owners[i]] === max) leaders.push(owners[i]);
+      }
+    }
+
+    const feat: Feature = {
+      id: minId,
       kind: r.kind,
       nodes,
-      tiles: tileKeys,
+      tiles: [...tileSet],
       open,
       complete: r.kind !== 'field' && open === 0,
       figures,
-      leaders: Object.keys(strength).filter((p) => strength[p] === max),
+      leaders,
       strength,
-      shields: rs.reduce((n, v) => n + v.shields, 0),
-      goods: [0, 1, 2].map((i) => rs.reduce((n, v) => n + v.goods[i], 0)),
-      inn: rs.some((v) => v.inn),
-      cathedral: rs.some((v) => v.cathedral),
-      mage: nodes.includes(s.magic.mage ?? ''),
-      witch: nodes.includes(s.magic.witch ?? ''),
+      shields,
+      goods: [g0, g1, g2],
+      inn,
+      cathedral,
+      mage,
+      witch,
       cities: [],
-    });
+    };
+    result.push(feat);
+    for (let i = 0; i < nodes.length; i++) byNode.set(nodes[i], feat);
+    if (r.kind === 'field') fields.push(feat);
   }
-  const byNode = new Map(
-    result.flatMap((f) => f.nodes.map((n) => [n, f] as const)),
-  );
-  for (const f of result.filter((f) => f.kind === 'field'))
-    f.cities = [
-      ...new Set(
-        f.nodes.flatMap((n) => {
-          const v = regions.get(n)!;
-          return v.r.cities
-            .map((c) => byNode.get(node(v.k, c)))
-            .filter((c) => c?.complete)
-            .map((c) => c!.id);
-        }),
-      ),
-    ];
+
+  for (let i = 0; i < fields.length; i++) {
+    const f = fields[i];
+    const citySet = new Set<string>();
+    for (let j = 0; j < f.nodes.length; j++) {
+      const v = regions.get(f.nodes[j])!;
+      const cs = v.r.cities;
+      for (let k = 0; k < cs.length; k++) {
+        const c = byNode.get(`${v.k}/${cs[k]}`);
+        if (c?.complete) citySet.add(c.id);
+      }
+    }
+    if (citySet.size) f.cities = [...citySet];
+  }
   return result;
 }
+
 export function points(f: Feature, final = false) {
   let n =
     f.kind === 'field'
@@ -191,26 +301,55 @@ export function points(f: Feature, final = false) {
   if (f.witch) n = Math.ceil(n / 2);
   return n;
 }
+
 export function goldTiles(s: Landscape, f: Feature) {
   if (f.kind !== 'monastery' && f.kind !== 'garden') return f.tiles;
   const p = s.board[f.tiles[0]];
-  return Object.keys(s.board).filter((k) => adjacent(s.board[k], p));
-}
-export function frontier(board: Landscape['board']) {
-  const out = new Set<string>();
-  for (const p of Object.values(board))
-    for (const [dx, dy] of directions) {
-      const k = key(p.x + dx, p.y + dy);
-      if (!board[k]) out.add(k);
+  const out: string[] = [];
+  for (let dy = -1; dy <= 1; dy++)
+    for (let dx = -1; dx <= 1; dx++) {
+      const k = `${p.x + dx},${p.y + dy}`;
+      if (s.board[k]) out.push(k);
     }
-  return [...out].map((k) => k.split(',').map(Number) as [number, number]);
+  return out;
 }
+
+export function frontier(board: Landscape['board']): [number, number][] {
+  const seen = new Set<number>();
+  const out: [number, number][] = [];
+  for (const k in board) {
+    const p = board[k];
+    for (let d = 0; d < 4; d++) {
+      const nx = p.x + directions[d][0];
+      const ny = p.y + directions[d][1];
+      const packed = (nx + 1024) * 2048 + (ny + 1024);
+      if (seen.has(packed)) continue;
+      if (!board[`${nx},${ny}`]) {
+        seen.add(packed);
+        out.push([nx, ny]);
+      }
+    }
+  }
+  return out;
+}
+
+function findRiverSourceBack(board: Landscape['board']): number {
+  for (const k in board) {
+    const p = board[k];
+    if (tiles[p.id].source) {
+      return (tileMeta[p.id].riverPorts![0] + p.rotation + 2) & 3;
+    }
+  }
+  return -1;
+}
+
 export function legalPlacement(
   board: Landscape['board'],
   id: string,
   x: number,
   y: number,
   rotation: number,
+  riverBack?: number,
 ) {
   if (
     !Number.isInteger(x) ||
@@ -218,58 +357,87 @@ export function legalPlacement(
     !Number.isInteger(rotation) ||
     rotation < 0 ||
     rotation > 3 ||
-    board[key(x, y)]
+    board[`${x},${y}`]
   )
     return false;
+  const tile = tiles[id];
+  const meta = tileMeta[id];
   let touches = false,
     riverTouches = 0;
   for (let side = 0; side < 4; side++) {
-    const [dx, dy] = directions[side];
-    const p = board[key(x + dx, y + dy)];
+    const p = board[`${x + directions[side][0]},${y + directions[side][1]}`];
     if (!p) continue;
     touches = true;
-    const a = edge(tiles[id], rotation, side);
-    if (a !== edge(tiles[p.id], p.rotation, (side + 2) % 4)) return false;
+    const a = edge(tile, rotation, side);
+    if (a !== edge(tiles[p.id], p.rotation, (side + 2) & 3)) return false;
     if (a === 'V') riverTouches++;
   }
-  if (tiles[id].edges.includes('V')) {
+  if (!touches) return false;
+  if (meta.hasRiver) {
     if (riverTouches !== 1) return false;
-    const ports = tiles[id].regions
-      .find((r) => r.kind === 'river')!
-      .ports.map((p) => (p + rotation) % 4);
-    const connected = ports.find((side) => {
-      const [dx, dy] = directions[side];
-      return board[key(x + dx, y + dy)];
-    });
-    if (connected !== undefined && ports.length === 2) {
-      const out = ports.find((v) => v !== connected)!;
-      const source = Object.values(board).find((p) => tiles[p.id].source);
-      if (
-        source &&
-        out ===
-          (tiles[source.id].regions.find((r) => r.kind === 'river')!.ports[0] +
-            source.rotation +
-            2) %
-            4
-      )
-        return false;
-      const [dx, dy] = directions[connected];
-      const prev = board[key(x + dx, y + dy)];
-      const prevPorts = tiles[prev.id].regions
-        .find((r) => r.kind === 'river')!
-        .ports.map((v) => (v + prev.rotation) % 4);
-      if (prevPorts.length === 2) {
-        const back = prevPorts.find((v) => v !== (connected + 2) % 4)!;
+    const rawPorts = meta.riverPorts!;
+    const p0 = (rawPorts[0] + rotation) & 3;
+    const p1 = rawPorts.length === 2 ? (rawPorts[1] + rotation) & 3 : -1;
+    let connected = -1;
+    if (board[`${x + directions[p0][0]},${y + directions[p0][1]}`])
+      connected = p0;
+    else if (
+      p1 >= 0 &&
+      board[`${x + directions[p1][0]},${y + directions[p1][1]}`]
+    )
+      connected = p1;
+    if (connected >= 0 && p1 >= 0) {
+      const out = connected === p0 ? p1 : p0;
+      const sourceBack =
+        riverBack !== undefined ? riverBack : findRiverSourceBack(board);
+      if (sourceBack >= 0 && out === sourceBack) return false;
+      const prev =
+        board[
+          `${x + directions[connected][0]},${y + directions[connected][1]}`
+        ];
+      const prevRaw = tileMeta[prev.id].riverPorts!;
+      if (prevRaw.length === 2) {
+        const pp0 = (prevRaw[0] + prev.rotation) & 3;
+        const pp1 = (prevRaw[1] + prev.rotation) & 3;
+        const back = pp0 === ((connected + 2) & 3) ? pp1 : pp0;
         if (back === out) return false;
       }
     }
   }
-  return touches;
+  return true;
 }
+
 export function placements(board: Landscape['board'], id: string) {
-  return frontier(board).flatMap(([x, y]) =>
-    [0, 1, 2, 3]
-      .filter((r) => legalPlacement(board, id, x, y, r))
-      .map((rotation) => ({ x, y, rotation })),
-  );
+  const cells = frontier(board);
+  const riverBack = tileMeta[id].hasRiver ? findRiverSourceBack(board) : -1;
+  const out: { x: number; y: number; rotation: number }[] = [];
+  for (let i = 0; i < cells.length; i++) {
+    const [x, y] = cells[i];
+    for (let r = 0; r < 4; r++) {
+      if (legalPlacement(board, id, x, y, r, riverBack))
+        out.push({ x, y, rotation: r });
+    }
+  }
+  return out;
+}
+
+/** Fast O(1)-best-case check used when drawing tiles: stops at the first legal fit. */
+export function hasPlacement(board: Landscape['board'], id: string): boolean {
+  const riverBack = tileMeta[id].hasRiver ? findRiverSourceBack(board) : -1;
+  const seen = new Set<number>();
+  for (const k in board) {
+    const p = board[k];
+    for (let d = 0; d < 4; d++) {
+      const nx = p.x + directions[d][0];
+      const ny = p.y + directions[d][1];
+      const packed = (nx + 1024) * 2048 + (ny + 1024);
+      if (seen.has(packed)) continue;
+      if (board[`${nx},${ny}`]) continue;
+      seen.add(packed);
+      for (let r = 0; r < 4; r++) {
+        if (legalPlacement(board, id, nx, ny, r, riverBack)) return true;
+      }
+    }
+  }
+  return false;
 }
