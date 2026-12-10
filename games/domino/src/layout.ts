@@ -156,56 +156,52 @@ export function placements(
   return idealLayout(chain).map((p) => ({ ...p, ...(poses[p.id] ?? {}) }));
 }
 
-function corners(p: Pose): Vec[] {
-  const c = Math.cos(rad(p.angle)),
-    s = Math.sin(rad(p.angle));
-  return (
-    [
-      [-1, -0.5],
-      [1, -0.5],
-      [1, 0.5],
-      [-1, 0.5],
-    ] as Vec[]
-  ).map(([x, y]) => [p.x + c * x - s * y, p.y + s * x + c * y]);
-}
+// Tile half-extents are 1 x 0.5 -> bounding radius sqrt(1.25), max sum 2*sqrt(1.25) => sq = 5.0.
+const BROADPHASE_SQ = 5.05;
+
 /** Smallest push (separating axis) that takes `b` off `a`, or null when apart. */
 function overlap(a: Pose, b: Pose): Vec | null {
-  const ca = corners(a),
-    cb = corners(b);
-  let best: Vec | null = null,
+  const dx = b.x - a.x,
+    dy = b.y - a.y;
+  if (dx * dx + dy * dy > BROADPHASE_SQ) return null;
+  const ca = Math.cos(rad(a.angle)),
+    sa = Math.sin(rad(a.angle));
+  const cb = Math.cos(rad(b.angle)),
+    sb = Math.sin(rad(b.angle));
+  // 4 OBB separating axes: local x/y of a, local x/y of b.
+  // For an OBB with half-extents (1, 0.5), half-projection onto unit axis (ux, uy) is
+  // |ux * cx + uy * sx| * 1 + |-ux * sx + uy * cx| * 0.5.
+  let bestX = 0,
+    bestY = 0,
     depth = Infinity;
-  for (const poly of [ca, cb])
-    for (let i = 0; i < 2; i++) {
-      const [x0, y0] = poly[i],
-        [x1, y1] = poly[i + 1];
-      const len = Math.hypot(x1 - x0, y1 - y0);
-      const axis: Vec = [-(y1 - y0) / len, (x1 - x0) / len];
-      const proj = (pts: Vec[]) =>
-        pts.map(([x, y]) => x * axis[0] + y * axis[1]);
-      const pa = proj(ca),
-        pb = proj(cb);
-      const o =
-        Math.min(Math.max(...pa), Math.max(...pb)) -
-        Math.max(Math.min(...pa), Math.min(...pb));
-      if (o <= 0.02) return null;
-      if (o < depth) {
-        depth = o;
-        const toward =
-          (b.x - a.x) * axis[0] + (b.y - a.y) * axis[1] >= 0 ? 1 : -1;
-        best = [axis[0] * o * toward, axis[1] * o * toward];
-      }
+  // Test all 4 unit axes without allocating arrays.
+  for (let k = 0; k < 4; k++) {
+    const ax = k === 0 ? ca : k === 1 ? -sa : k === 2 ? cb : -sb;
+    const ay = k === 0 ? sa : k === 1 ? ca : k === 2 ? sb : cb;
+    const ra = Math.abs(ax * ca + ay * sa) + 0.5 * Math.abs(-ax * sa + ay * ca);
+    const rb = Math.abs(ax * cb + ay * sb) + 0.5 * Math.abs(-ax * sb + ay * cb);
+    const dist = dx * ax + dy * ay;
+    const o = ra + rb - Math.abs(dist);
+    if (o <= 0.02) return null;
+    if (o < depth) {
+      depth = o;
+      const toward = dist >= 0 ? 1 : -1;
+      bestX = ax * o * toward;
+      bestY = ay * o * toward;
     }
-  return best;
+  }
+  return [bestX, bestY];
 }
 /** Pushes overlapping tiles apart so a scattered table stays physical. */
 export function separate(poses: Record<number, Pose>, rounds = 8) {
-  const ids = Object.keys(poses).map(Number);
+  const list = Object.values(poses);
+  const n = list.length;
   for (let r = 0; r < rounds; r++) {
     let moved = false;
-    for (let i = 0; i < ids.length; i++)
-      for (let j = i + 1; j < ids.length; j++) {
-        const a = poses[ids[i]],
-          b = poses[ids[j]];
+    for (let i = 0; i < n; i++) {
+      const a = list[i];
+      for (let j = i + 1; j < n; j++) {
+        const b = list[j];
         const push = overlap(a, b);
         if (!push) continue;
         moved = true;
@@ -214,6 +210,7 @@ export function separate(poses: Record<number, Pose>, rounds = 8) {
         b.x += push[0] / 2;
         b.y += push[1] / 2;
       }
+    }
     if (!moved) return;
   }
 }

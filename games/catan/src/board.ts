@@ -20,11 +20,32 @@ const corners = [
   [-1, 1],
   [-1, -1],
 ];
+// Cache vertex -> incident edges per Board instance: O(1) lookup instead of O(E) flatMap.
+const incidentCache = new WeakMap<Board, number[][]>();
+function adjacency(b: Board): number[][] {
+  let adj = incidentCache.get(b);
+  if (!adj) {
+    adj = Array.from({ length: b.vertices.length }, () => []);
+    for (let i = 0; i < b.edges.length; i++) {
+      const [u, v] = b.edges[i];
+      adj[u].push(i);
+      adj[v].push(i);
+    }
+    incidentCache.set(b, adj);
+  }
+  return adj;
+}
 export function edgeId(b: Board, a: number, c: number) {
-  return b.edges.findIndex((e) => e.includes(a) && e.includes(c));
+  const list = adjacency(b)[a];
+  if (!list) return -1;
+  for (let i = 0; i < list.length; i++) {
+    const e = b.edges[list[i]];
+    if (e[0] === c || e[1] === c) return list[i];
+  }
+  return -1;
 }
 export function incident(b: Board, v: number) {
-  return b.edges.flatMap((e, i) => (e.includes(v) ? [i] : []));
+  return adjacency(b)[v] ?? [];
 }
 export function makeBoard(
   extended: boolean,

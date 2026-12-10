@@ -411,15 +411,17 @@ export function apply(
   else s.turn = (s.turn + 1) % s.players.length;
   return s;
 }
+const publicCache = new WeakMap<State, View['public']>();
 export function view(s: State): View {
   // Whitelist at the only network projection boundary; never include bag order.
-  return {
-    public: structuredClone({
-      players: s.players,
+  let pub = publicCache.get(s);
+  if (!pub) {
+    pub = {
+      players: [...s.players],
       boards: s.boards.map((b) => ({
         patterns: b.patterns.map((p) => ({ color: p.color, count: p.count })),
-        wall: b.wall,
-        floor: b.floor,
+        wall: b.wall.map((row) => [...row]),
+        floor: [...b.floor],
         score: b.score,
         wallPoints: b.wallPoints,
         floorDeductions: b.floorDeductions,
@@ -430,21 +432,22 @@ export function view(s: State): View {
           colors: b.bonus.colors,
         },
       })),
-      factories: s.factories,
-      center: s.center,
+      factories: s.factories.map((f) => [...f]),
+      center: [...s.center],
       turn: s.turn,
       starter: s.starter,
       markerOwner: s.markerOwner,
       roundNumber: s.roundNumber,
       phase: s.phase,
       revision: s.revision,
-      winners: s.winners,
-      events: s.events,
+      winners: [...s.winners],
+      events: structuredClone(s.events),
       bagCount: s.bag.length,
       discardCount: s.discard.length,
-    }),
-    private: {},
-  };
+    };
+    publicCache.set(s, pub);
+  }
+  return { public: pub, private: {} };
 }
 export const azul: GameDefinition<State, View> = {
   ...seats('azul'),

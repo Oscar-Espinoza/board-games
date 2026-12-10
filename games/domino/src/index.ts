@@ -324,17 +324,42 @@ export function apply(
   }
   return s;
 }
+const publicCache = new WeakMap<State, PublicState>();
 export function view(s: State, playerId: string): View {
   const seat = s.players.indexOf(playerId);
   if (seat < 0) fail();
-  const { hands, ...rest } = s;
-  return {
-    public: structuredClone({
-      ...rest,
-      handCounts: hands.map((h) => h.length),
+  let pub = publicCache.get(s);
+  if (!pub) {
+    const poses: Record<number, Pose> = {};
+    for (const k in s.poses) poses[k] = { ...s.poses[k] };
+    pub = {
+      players: [...s.players],
+      chain: s.chain.map((l) => ({ ...l })),
+      turn: s.turn,
+      leader: s.leader,
+      passes: s.passes,
+      handNumber: s.handNumber,
+      teams: [s.teams[0], s.teams[1]],
+      scores: [s.scores[0], s.scores[1]],
+      poses,
+      last: s.last ? { ...s.last } : null,
+      result: s.result
+        ? {
+            ...s.result,
+            teamPips: [s.result.teamPips[0], s.result.teamPips[1]],
+            hands: s.result.hands.map((h) => [...h]),
+          }
+        : null,
+      phase: s.phase,
+      revision: s.revision,
+      handCounts: s.hands.map((h) => h.length),
       ends: ends(s.chain),
-    }),
-    private: { hand: [...hands[seat]], legal: legalFor(s, seat) },
+    };
+    publicCache.set(s, pub);
+  }
+  return {
+    public: pub,
+    private: { hand: [...s.hands[seat]], legal: legalFor(s, seat) },
   };
 }
 export const domino: GameDefinition<State> = {

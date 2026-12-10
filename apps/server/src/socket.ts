@@ -10,8 +10,8 @@ export function attachSockets(server: HttpServer, rooms: Rooms) {
   });
   const publish = (id: string) => {
     // Never broadcast the canonical state. Each socket gets its own projection.
-    for (const socketId of rooms.sockets(id))
-      io.to(socketId).emit('snapshot', rooms.view(id, socketId));
+    for (const [socketId, snapshot] of rooms.views(id))
+      io.to(socketId).emit('snapshot', snapshot);
   };
   io.on('connection', (socket) => {
     let roomId: string | null = null;

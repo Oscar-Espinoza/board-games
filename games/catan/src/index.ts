@@ -262,25 +262,39 @@ function roadLegal(s: State, p: string, e: number) {
   );
 }
 function longestRoute(s: State, p: string): number {
-  function trail(v: number, used: Set<number>): number {
-    if (used.size && s.buildings[v] && s.buildings[v]!.owner !== p) return 0;
+  const used = new Uint8Array(s.board.edges.length);
+  function trail(v: number, depth: number): number {
+    if (depth && s.buildings[v] && s.buildings[v]!.owner !== p) return 0;
     let best = 0;
-    for (const e of incident(s.board, v))
-      if (s.roads[e] === p && !used.has(e)) {
-        used.add(e);
-        best = Math.max(
-          best,
-          1 +
-            trail(
-              s.board.edges[e].find((w) => w !== v)!,
-              used,
-            ),
-        );
-        used.delete(e);
+    const inc = incident(s.board, v);
+    for (let i = 0; i < inc.length; i++) {
+      const e = inc[i];
+      if (s.roads[e] === p && !used[e]) {
+        used[e] = 1;
+        const edge = s.board.edges[e];
+        const next = edge[0] === v ? edge[1] : edge[0];
+        const len = 1 + trail(next, depth + 1);
+        if (len > best) best = len;
+        used[e] = 0;
       }
+    }
     return best;
   }
-  return Math.max(...s.board.vertices.map((_, v) => trail(v, new Set())));
+  let best = 0;
+  for (let v = 0; v < s.board.vertices.length; v++) {
+    const inc = incident(s.board, v);
+    let hasRoad = false;
+    for (let i = 0; i < inc.length; i++) {
+      if (s.roads[inc[i]] === p) {
+        hasRoad = true;
+        break;
+      }
+    }
+    if (!hasRoad) continue;
+    const len = trail(v, 0);
+    if (len > best) best = len;
+  }
+  return best;
 }
 function points(s: State, p: string, privatePoints: boolean) {
   return (
@@ -297,7 +311,12 @@ function points(s: State, p: string, privatePoints: boolean) {
       : 0)
   );
 }
-function awards(s: State) {
+function handsChanged(a: number[][], b: number[][]) {
+  for (let i = 0; i < a.length; i++)
+    for (let r = 0; r < 5; r++) if (a[i][r] !== b[i][r]) return true;
+  return false;
+}
+function awards(s: State, checkLongest = true) {
   function award(values: number[], incumbent: string | null, min: number) {
     const max = Math.max(...values);
     if (max < min) return null;
@@ -306,11 +325,12 @@ function awards(s: State) {
     const best = s.players.filter((_, i) => values[i] === max);
     return best.length === 1 ? best[0] : null;
   }
-  s.longest = award(
-    s.players.map((p) => longestRoute(s, p)),
-    s.longest,
-    5,
-  );
+  if (checkLongest)
+    s.longest = award(
+      s.players.map((p) => longestRoute(s, p)),
+      s.longest,
+      5,
+    );
   s.army = award(
     s.played.map((cards) => cards.filter((c) => c === 'KNIGHT').length),
     s.army,
@@ -700,8 +720,8 @@ export function applyAction(
       break;
     }
   }
-  if (JSON.stringify(state.hands) !== JSON.stringify(s.hands)) s.offers = [];
-  awards(s);
+  if (handsChanged(state.hands, s.hands)) s.offers = [];
+  awards(s, a.type === 'BUILD_ROAD' || a.type === 'BUILD_SETTLEMENT');
   if (
     s.phase.type !== 'setup' &&
     s.phase.type !== 'finished' &&
@@ -735,42 +755,57 @@ function produce(s: State, roll: number) {
     });
   }
 }
+function buildPublicView(s: State) {
+  return {
+    revision: s.revision,
+    events: s.presentation.public,
+    board: s.board,
+    buildings: s.buildings.map((b) => (b ? { ...b } : null)),
+    roads: [...s.roads],
+    robber: s.robber,
+    bank: [...s.bank],
+    phase: structuredClone(s.phase),
+    dice: s.dice ? [...s.dice] : null,
+    paired: s.paired,
+    longest: s.longest,
+    army: s.army,
+    offers: s.offers.map((o) => ({
+      ...o,
+      give: [...o.give],
+      take: [...o.take],
+      accepted: [...o.accepted],
+    })),
+    players: s.players.map((id, j) => ({
+      id,
+      color: s.colors[j],
+      resources: total(s.hands[j]),
+      development: s.development[j].length,
+      points: points(s, id, s.phase.winner === id),
+      inventory: inventory(s, id),
+    })),
+  };
+}
+type PublicView = ReturnType<typeof buildPublicView>;
+const publicViewCache = new WeakMap<State, PublicView>();
 export function playerView(s: State, p: string) {
   const i = s.players.indexOf(p);
   assert(i >= 0);
-  return structuredClone({
-    public: {
-      revision: s.revision,
-      events: s.presentation.public,
-      board: s.board,
-      buildings: s.buildings,
-      roads: s.roads,
-      robber: s.robber,
-      bank: s.bank,
-      phase: s.phase,
-      dice: s.dice,
-      paired: s.paired,
-      longest: s.longest,
-      army: s.army,
-      offers: s.offers,
-      players: s.players.map((id, j) => ({
-        id,
-        color: s.colors[j],
-        resources: total(s.hands[j]),
-        development: s.development[j].length,
-        points: points(s, id, s.phase.winner === id),
-        inventory: inventory(s, id),
-      })),
-    },
+  let pub = publicViewCache.get(s);
+  if (!pub) {
+    pub = buildPublicView(s);
+    publicViewCache.set(s, pub);
+  }
+  return {
+    public: pub,
     private: {
       events: s.presentation.recipients[p] ?? [],
-      hand: s.hands[i],
-      development: s.development[i],
+      hand: [...s.hands[i]],
+      development: s.development[i].map((c) => ({ ...c })),
       points: points(s, p, true),
       legalActions: legalActions(s, p),
       discardRequired: s.phase.pending?.[p] ?? 0,
     },
-  });
+  };
 }
 export const catan: GameDefinition<State> = {
   ...seats('catan'),

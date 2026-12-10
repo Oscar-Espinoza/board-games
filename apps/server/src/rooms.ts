@@ -61,6 +61,8 @@ function matches(a: string, b: unknown) {
 /** In-memory authority. Tokens and canonical state never appear in a room projection. */
 export class Rooms {
   readonly rooms = new Map<string, Room>();
+  // O(1) socket-to-room lookup for bind checks and disconnects.
+  private readonly socketRoom = new Map<string, Room>();
   // Server-wide, so fresh sockets cannot bypass the per-socket limiter.
   private created: number[] = [];
   constructor(
@@ -79,9 +81,7 @@ export class Rooms {
     );
   }
   private ensureUnbound(socketId: string) {
-    for (const room of this.rooms.values())
-      if (room.seats.some((s) => s.socketId === socketId))
-        fail('Already in a room');
+    if (this.socketRoom.has(socketId)) fail('Already in a room');
   }
   private newSeat(name: unknown, socketId: string): Seat {
     return {
@@ -153,6 +153,7 @@ export class Rooms {
       room.revision = 1;
     }
     this.rooms.set(room.id, room);
+    this.socketRoom.set(socketId, room);
     this.created.push(this.now());
     return this.credentials(room, seat);
   }
@@ -170,7 +171,9 @@ export class Rooms {
         fail('Reconnect token expired or invalid');
       const replacedSocket = seat.socketId;
       const host = room.hostId;
+      if (replacedSocket) this.socketRoom.delete(replacedSocket);
       seat.socketId = socketId;
+      this.socketRoom.set(socketId, room);
       seat.reservedUntil = null;
       room.touched = this.now();
       this.syncPresence(room);
@@ -197,6 +200,7 @@ export class Rooms {
         accepted: new Set(),
       });
     else room.seats.push(seat);
+    this.socketRoom.set(socketId, room);
     this.syncPresence(room, vacant?.id);
     this.promoteHost(room);
     room.revision++;
@@ -264,18 +268,18 @@ export class Rooms {
     };
   }
   disconnect(socketId: string): string | null {
-    for (const room of this.rooms.values()) {
-      const seat = room.seats.find((s) => s.socketId === socketId);
-      if (!seat) continue;
-      seat.socketId = null;
-      seat.reservedUntil = this.now() + this.graceMs;
-      this.syncPresence(room);
-      room.revision++;
-      room.touched = this.now();
-      this.promoteHost(room);
-      return room.id;
-    }
-    return null;
+    const room = this.socketRoom.get(socketId);
+    if (!room) return null;
+    this.socketRoom.delete(socketId);
+    const seat = room.seats.find((s) => s.socketId === socketId);
+    if (!seat) return null;
+    seat.socketId = null;
+    seat.reservedUntil = this.now() + this.graceMs;
+    this.syncPresence(room);
+    room.revision++;
+    room.touched = this.now();
+    this.promoteHost(room);
+    return room.id;
   }
   private syncPresence(room: Room, replacedPlayer?: string) {
     if (room.state !== null && room.definition.presence)
@@ -368,6 +372,47 @@ export class Rooms {
         .get(roomId)
         ?.seats.flatMap((s) => (s.socketId ? [s.socketId] : [])) ?? []
     );
+  }
+  /** Builds every connected seat's projection for a room, sharing public room metadata. */
+  views(roomId: string): [string, RoomView][] {
+    const room = this.rooms.get(roomId);
+    if (!room) return [];
+    const players = room.seats.map((s) => ({
+      id: s.id,
+      name: s.name,
+      connected: present(s),
+      ...(s.bot ? { bot: true } : {}),
+      reservedUntil: s.reservedUntil,
+    }));
+    const status: RoomView['status'] =
+      room.state === null
+        ? 'lobby'
+        : room.definition.isFinished(room.state)
+          ? 'finished'
+          : 'playing';
+    const out: [string, RoomView][] = [];
+    for (const seat of room.seats) {
+      if (!seat.socketId) continue;
+      out.push([
+        seat.socketId,
+        {
+          id: room.id,
+          gameId: room.definition.id,
+          practice: room.practice,
+          hostId: room.hostId,
+          playerId: seat.id,
+          players,
+          status,
+          revision: room.revision,
+          round: room.round,
+          game:
+            room.state === null
+              ? null
+              : room.definition.view(room.state, seat.id),
+        },
+      ]);
+    }
+    return out;
   }
   view(roomId: string, socketId: string): RoomView {
     const room = this.room(roomId);
