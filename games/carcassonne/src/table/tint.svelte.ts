@@ -5,7 +5,7 @@ import { spriteRoot } from './sprites.js';
  * small offscreen canvas (matching the arithmetic blend k1=1.22, k2=0.1) and
  * encodes asynchronously via toBlob so the main thread never blocks on load.
  */
-const MAX_DIM = 96;
+const MAX_DIM = 64;
 const basePixels = new Map<
   string,
   Promise<{ w: number; h: number; data: Uint8ClampedArray } | null>
@@ -41,7 +41,7 @@ function loadBasePixels(sprite: string) {
         const c = document.createElement('canvas');
         c.width = w;
         c.height = h;
-        const ctx = c.getContext('2d');
+        const ctx = c.getContext('2d', { willReadFrequently: true });
         if (!ctx) return resolve(null);
         ctx.drawImage(img, 0, 0, w, h);
         resolve({ w, h, data: ctx.getImageData(0, 0, w, h).data });
@@ -80,7 +80,7 @@ export function tintedFigureUrl(sprite: string, color: string): string | null {
     const c = document.createElement('canvas');
     c.width = w;
     c.height = h;
-    const ctx = c.getContext('2d');
+    const ctx = c.getContext('2d', { willReadFrequently: true });
     if (!ctx) {
       inFlight.delete(key);
       return;
