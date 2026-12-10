@@ -101,6 +101,13 @@
     height = $state(600);
   let map: SVGSVGElement;
   let mapRect: DOMRect | null = null;
+  let panning = $state(false);
+  let panTimer: ReturnType<typeof setTimeout>;
+  function markPanning() {
+    if (!panning) panning = true;
+    clearTimeout(panTimer);
+    panTimer = setTimeout(() => (panning = false), 140);
+  }
   const boardDefs = $props.id();
   let spacePan = $state(false),
     supplyOpen = $state(false);
@@ -122,6 +129,7 @@
     pendingCamera = null;
   }
   function scheduleCamera(next: { x: number; y: number; scale: number }) {
+    markPanning();
     pendingCamera = next;
     if (!cameraFrame) cameraFrame = requestAnimationFrame(commitCamera);
   }
@@ -719,6 +727,7 @@
       clearTimeout(risingTimer);
       clearTimeout(recentTimer);
       clearTimeout(returnTimer);
+      clearTimeout(panTimer);
     };
   });
   function toggleSound() {
@@ -956,6 +965,7 @@
     <svg
       bind:this={map}
       class="map"
+      class:panning
       viewBox={`0 0 ${width} ${height}`}
       role="application"
       aria-label={t('controls')}

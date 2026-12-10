@@ -414,7 +414,7 @@
     top: 0;
     transform: translate3d(25cqi, 100px, 0) scale(0.75);
     opacity: 0;
-    visibility: hidden;
+    contain: layout style;
     filter: drop-shadow(12px 22px 11px #51321b40);
     transition:
       transform 380ms cubic-bezier(0.2, 0.75, 0.25, 1),
@@ -429,17 +429,14 @@
   }
   .game-box.front {
     opacity: 1;
-    visibility: visible;
     z-index: 5;
     transform: translate3d(25cqi, 48px, 0) rotate(-5deg) scale(1.12);
   }
   .game-box.previous {
-    visibility: visible;
     opacity: 1;
     transform: translate3d(2cqi, 115px, 0) rotate(-18deg) scale(0.8);
   }
   .game-box.next {
-    visibility: visible;
     opacity: 1;
     transform: translate3d(52cqi, 91px, 0) rotate(15deg) scale(0.86);
   }

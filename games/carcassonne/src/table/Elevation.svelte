@@ -341,6 +341,11 @@
       transform: translate(2px, -8px);
     }
   }
+  :global(.panning) .sway,
+  :global(.panning) .smoke circle,
+  :global(.panning) .px-smoke rect {
+    animation-play-state: paused;
+  }
   @media (prefers-reduced-motion: reduce) {
     .rise,
     .px-walls,

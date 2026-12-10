@@ -204,23 +204,27 @@ export function createPixelTable(
   }
   /** Warm, bright pixels near the top of the patio: the string-light bulbs. */
   function findBulbs(img: HTMLImageElement) {
-    const [, g] = makeCanvas(img.width, img.height);
-    g.drawImage(img, 0, 0);
-    const h = Math.round(img.height * 0.3),
-      d = g.getImageData(0, 0, img.width, h).data,
-      seen = new Set<string>(),
+    const w = img.width,
+      h = Math.round(img.height * 0.3);
+    const [, g] = makeCanvas(w, h);
+    g.drawImage(img, 0, 0, w, h, 0, 0, w, h);
+    const d = g.getImageData(0, 0, w, h).data,
+      seen = new Set<number>(),
       out: [number, number][] = [];
-    for (let y = 0; y < h; y++)
-      for (let x = 0; x < img.width; x++) {
-        const i = (y * img.width + x) * 4;
+    for (let y = 0; y < h && out.length < 60; y++) {
+      const row = y * w;
+      for (let x = 0; x < w; x++) {
+        const i = (row + x) << 2;
         if (d[i] > 235 && d[i + 1] > 190 && d[i + 2] < 180) {
-          const key = `${x >> 3}:${y >> 3}`;
+          const key = ((y >> 3) << 12) | (x >> 3);
           if (seen.has(key)) continue;
           seen.add(key);
           out.push([x, y]);
+          if (out.length >= 60) break;
         }
       }
-    return out.slice(0, 60);
+    }
+    return out;
   }
 
   // ---- Clock, animation state ----------------------------------------------

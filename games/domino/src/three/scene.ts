@@ -110,6 +110,7 @@ export function createTable(
     powerPreference: lite ? 'default' : 'high-performance',
   });
   renderer.setPixelRatio(Math.min(lite ? 1.5 : 2, dpr));
+  renderer.debug.checkShaderErrors = false;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
@@ -584,10 +585,15 @@ export function createTable(
     );
     camera.lookAt(target);
   }
+  let sized = false;
   function resize() {
     const box = canvas.parentElement!.getBoundingClientRect();
-    width = Math.max(1, box.width);
-    height = Math.max(1, box.height);
+    const nextW = Math.max(1, box.width);
+    const nextH = Math.max(1, box.height);
+    if (sized && nextW === width && nextH === height) return;
+    sized = true;
+    width = nextW;
+    height = nextH;
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
     camera.updateProjectionMatrix();

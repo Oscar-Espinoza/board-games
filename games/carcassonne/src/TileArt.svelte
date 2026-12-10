@@ -441,6 +441,9 @@
       stroke-dashoffset: -38;
     }
   }
+  :global(.panning) .flow {
+    animation-play-state: paused;
+  }
   @media (prefers-reduced-motion: reduce) {
     .flow {
       animation: none !important;

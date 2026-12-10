@@ -2,6 +2,7 @@
   import WoodenPiece from './WoodenPiece.svelte';
   import { spriteRoot } from './sprites.js';
   import { figureImage } from '../pixel/atlas.svelte.js';
+  import { tintedFigureUrl } from './tint.svelte.js';
   // Painted neutral figures tinted per player; same space as WoodenPiece.
   let {
     color,
@@ -18,11 +19,13 @@
   // Pixel figures: one sprite pixel is 1.15 figure units, feet on y = 14.
   const k = 1.15;
   const fig = $derived(pixel ? figureImage(type, color) : null);
-  const uid = $props.id();
   const sprite = $derived(
     type === 'large' ? 'meeple' : type === 'pig' ? 'pig' : type,
   );
   const painted = ['meeple', 'abbot', 'builder', 'pig'];
+  const tinted = $derived(
+    !pixel && painted.includes(sprite) ? tintedFigureUrl(sprite, color) : null,
+  );
 </script>
 
 {#if pixel}
@@ -40,27 +43,6 @@
       style="image-rendering:pixelated"
     />{/if}
 {:else if painted.includes(sprite)}
-  <defs>
-    <filter
-      id={`${uid}-tint`}
-      x="-5%"
-      y="-5%"
-      width="110%"
-      height="110%"
-      color-interpolation-filters="sRGB"
-    >
-      <feFlood flood-color={color} result="paint" />
-      <feComposite
-        in="SourceGraphic"
-        in2="paint"
-        operator="arithmetic"
-        k1="1.22"
-        k2="0.1"
-        result="tinted"
-      />
-      <feComposite in="tinted" in2="SourceGraphic" operator="in" />
-    </filter>
-  </defs>
   {#if shadow}<ellipse
       cx="2"
       cy="13.5"
@@ -70,13 +52,12 @@
       opacity=".38"
     />{/if}
   <image
-    href={`${spriteRoot}figure-${sprite}.webp`}
+    href={tinted ?? `${spriteRoot}figure-${sprite}.webp`}
     x={sprite === 'pig' ? -13 : -15}
     y={sprite === 'pig' ? -6 : -17}
     width={sprite === 'pig' ? 26 : 30}
     height={sprite === 'pig' ? 20 : 31}
     preserveAspectRatio="xMidYMax meet"
-    filter={`url(#${uid}-tint)`}
   />
 {:else}
   <WoodenPiece {color} {type} />
