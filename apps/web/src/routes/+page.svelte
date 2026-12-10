@@ -394,6 +394,7 @@
     max-width: 720px;
     margin: 0 auto;
     isolation: isolate;
+    container-type: inline-size;
   }
   .sun-disc {
     position: absolute;
@@ -409,43 +410,38 @@
     position: absolute;
     width: 270px;
     height: 300px;
-    left: 25%;
-    top: 100px;
-    transform: scale(0.75);
+    left: 0;
+    top: 0;
+    transform: translate3d(25cqi, 100px, 0) scale(0.75);
     opacity: 0;
     visibility: hidden;
-    filter: drop-shadow(10px 18px 9px #51321b38);
+    filter: drop-shadow(12px 22px 11px #51321b40);
     transition:
       transform 380ms cubic-bezier(0.2, 0.75, 0.25, 1),
-      left 380ms,
-      top 380ms,
-      filter 380ms,
       opacity 220ms;
     z-index: 1;
     pointer-events: none;
+  }
+  .game-box.front,
+  .game-box.previous,
+  .game-box.next {
+    will-change: transform, opacity;
   }
   .game-box.front {
     opacity: 1;
     visibility: visible;
     z-index: 5;
-    left: 25%;
-    top: 48px;
-    transform: rotate(-5deg) scale(1.12);
-    filter: drop-shadow(15px 29px 14px #51321b4a);
+    transform: translate3d(25cqi, 48px, 0) rotate(-5deg) scale(1.12);
   }
   .game-box.previous {
     visibility: visible;
     opacity: 1;
-    left: 2%;
-    top: 115px;
-    transform: rotate(-18deg) scale(0.8);
+    transform: translate3d(2cqi, 115px, 0) rotate(-18deg) scale(0.8);
   }
   .game-box.next {
     visibility: visible;
     opacity: 1;
-    left: 52%;
-    top: 91px;
-    transform: rotate(15deg) scale(0.86);
+    transform: translate3d(52cqi, 91px, 0) rotate(15deg) scale(0.86);
   }
   .spark {
     position: absolute;
@@ -785,15 +781,16 @@
     .game-box {
       width: 164px;
       height: 182px;
-      top: 65px;
+      transform: translate3d(25cqi, 65px, 0) scale(0.75);
     }
     .game-box.front {
-      left: 25%;
-      top: 42px;
-      transform: rotate(-5deg) scale(1.12);
+      transform: translate3d(25cqi, 42px, 0) rotate(-5deg) scale(1.12);
     }
-    .box-stage[data-selected] .game-box:not(.front) {
-      top: 80px;
+    .game-box.previous {
+      transform: translate3d(2cqi, 80px, 0) rotate(-18deg) scale(0.8);
+    }
+    .game-box.next {
+      transform: translate3d(52cqi, 80px, 0) rotate(15deg) scale(0.86);
     }
     .sun-disc {
       width: 230px;
