@@ -32,7 +32,7 @@
     RevisionGate,
     ViewerSkin,
     clamp01,
-    message,
+    errorMessage,
     viewerPreferences,
     type BoardProps,
   } from '@board-games/shared/ui';
@@ -267,7 +267,7 @@
       await send(action);
     } catch (error) {
       awaitingPresentation = false;
-      notice = message((error as Error).message, {}, locale) ?? m.azul_error();
+      notice = errorMessage((error as Error).message, locale) ?? m.azul_error();
     } finally {
       submitting = false;
       if (view.public.revision === revision) awaitingPresentation = false;

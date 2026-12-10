@@ -5,7 +5,7 @@
   import { games, type GameId } from '@board-games/shared';
   import { errorText, read } from '@board-games/shared/ui';
   import { gameClients } from '$lib/games';
-  import Rulebook from '$lib/catalog/Rulebook.svelte';
+  import LazyRulebook from '$lib/catalog/LazyRulebook.svelte';
   import {
     session,
     resume,
@@ -163,7 +163,7 @@
             canRematch={room.status === 'finished' &&
               room.hostId === room.playerId}
             rematch={start}
-            >{#snippet rulesContent()}<Rulebook
+            >{#snippet rulesContent()}<LazyRulebook
                 game={room.gameId as GameId}
               />{/snippet}{#snippet settingsContent()}<a
                 href="/"

@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Public, Event } from '../types.js';
   import { m } from '@board-games/shared/messages';
+  import { promptHint, roleLabel, symbolLabel } from '../labels.js';
   import Paper from './Paper.svelte';
   let {
     state,
@@ -22,7 +23,7 @@
         : state.prompt
           ? state.prompt.kind === 'journalist'
             ? m.ls_guess_hint()
-            : m[`ls_${state.prompt.kind}_hint`]()
+            : promptHint[state.prompt.kind]()
           : m.ls_conversation(),
   );
 </script>
@@ -57,7 +58,7 @@
           {#each players as p}<li>
               <div>
                 <strong>{p.name}</strong><small
-                  >{m[`ls_${state.result.roles[p.id]!}`]()}</small
+                  >{roleLabel[state.result.roles[p.id]!]?.()}</small
                 >
               </div>
               <span
@@ -112,14 +113,14 @@
           <summary>{m.ls_history()}</summary>
           <ol>
             {#each state.history as e}<li>
-                {#if e.type === 'elimination'}{name(e.player)} · {m[
-                    `ls_${e.role}`
+                {#if e.type === 'elimination'}{name(e.player)} · {roleLabel[
+                    e.role
                   ]()}{:else if e.type === 'guess'}{name(e.player)} · {e.correct
                     ? m.ls_correct()
                     : m.ls_incorrect()}{:else if e.type === 'ballots'}{m.ls_ballots()}{:else if e.type === 'rps'}{m.ls_rps()}
                   <ul>
                     {#each Object.entries(e.choices) as [p, c]}<li>
-                        {name(p)}: {m[`ls_${c}`]()}
+                        {name(p)}: {symbolLabel[c]()}
                       </li>{/each}
                   </ul>{:else if e.type === 'score'}{m.ls_score_event()}{/if}
               </li>{/each}

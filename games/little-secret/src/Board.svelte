@@ -10,8 +10,16 @@
   import BallotReview from './table/BallotReview.svelte';
   import { seatPosition } from './table/layout.js';
   import {
+    phaseLabelMap,
+    powerHint,
+    powerLabel,
+    promptHint,
+    roleLabel,
+    symbolLabel,
+  } from './labels.js';
+  import {
     createAudio,
-    message,
+    errorMessage,
     eventGate,
     modal,
     viewerPreferences,
@@ -47,9 +55,9 @@
     disabled = $derived(!connected || pending),
     living = $derived(s.players.filter((p) => !s.eliminated.includes(p)));
   const name = (id: string) => players.find((p) => p.id === id)?.name ?? id;
-  const role = (id: Role) => m[`ls_${id}`]();
-  const power = (id: Power) => m[`ls_${id}`]();
-  const phaseLabel = $derived(m[`ls_${s.phase}`]());
+  const role = (id: Role) => roleLabel[id]();
+  const power = (id: Power) => powerLabel[id]();
+  const phaseLabel = $derived(phaseLabelMap[s.phase]());
   let ballotReview = $state<Extract<Event, { type: 'ballots' }> | null>(null);
   let clueText = $state('');
   let secret = $state(false),
@@ -158,7 +166,7 @@
       else if (action.type !== 'guess') cue('select');
     } catch (error) {
       localError =
-        message((error as Error).message, {}, locale) ?? m.ls_error();
+        errorMessage((error as Error).message, locale) ?? m.ls_error();
     } finally {
       busy = false;
     }
@@ -471,7 +479,7 @@
                 <span>{m.ls_speaker()}</span><strong>{name(s.speaker!)}</strong>
               </p>
               {#if s.powers[playerId]}<p>
-                  {m[`ls_${s.powers[playerId]!}_hint`]()}
+                  {powerHint[s.powers[playerId]!]()}
                 </p>{/if}{#if s.speaker === playerId}{#if s.powers[playerId] !== 'mime'}<input
                     aria-label={m.ls_table_clue()}
                     placeholder={m.ls_table_clue()}
@@ -527,7 +535,7 @@
                         sheet="icons"
                         frame={value}
                         scale={2}
-                      />{/if}{m[`ls_${value as Symbol}`]()}</button
+                      />{/if}{symbolLabel[value as Symbol]()}</button
                   >{/each}
               </div>
               <button
@@ -559,7 +567,7 @@
                 >
               </form>
             {:else if entitled && (s.prompt?.kind === 'sage' || s.prompt?.kind === 'revenant')}
-              <p>{m[`ls_${s.prompt.kind}_hint`]()}</p>
+              <p>{promptHint[s.prompt.kind]()}</p>
               {@render targetSelect()}<button
                 class="primary"
                 disabled={disabled || busy || !target}

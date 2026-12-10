@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Public, Role } from '../types.js';
   import { m } from '@board-games/shared/messages';
+  import { reasonLabel, roleLabel } from '../labels.js';
   import PlayerToken from './PlayerToken.svelte';
   import { usePixel } from '../pixel/context.js';
   import { awarded } from '../result.js';
@@ -55,7 +56,7 @@
   <h3>
     {state.result!.winners.length
       ? m.ls_winners()
-      : factions.map((f) => m[`ls_${f as Role}`]()).join(' + ')}
+      : factions.map((f) => roleLabel[f as Role]()).join(' + ')}
   </h3>
   <div class="honorees">
     {#each honored as p}<div>
@@ -66,7 +67,7 @@
         /><strong>{p.name}</strong>
       </div>{/each}
   </div>
-  <p class="outcome-caption">{m[`ls_reason_${state.result!.reason}`]()}</p>
+  <p class="outcome-caption">{reasonLabel[state.result!.reason]()}</p>
 </div>
 
 <style>

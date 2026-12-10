@@ -9,7 +9,7 @@
   import wood from './table/wood.webp';
   import {
     createAudio,
-    message,
+    errorMessage,
     eventGate,
     modal,
     viewerPreferences,
@@ -166,7 +166,7 @@
       }
     } catch (error) {
       localError =
-        message((error as Error).message, {}, locale) ?? m.cn_error();
+        errorMessage((error as Error).message, locale) ?? m.cn_error();
     } finally {
       selected = null;
     }

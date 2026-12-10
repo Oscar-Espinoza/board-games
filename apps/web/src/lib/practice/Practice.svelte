@@ -9,7 +9,7 @@
     setLocale,
     type Locale,
   } from '@board-games/shared/runtime';
-  import Rulebook from '$lib/catalog/Rulebook.svelte';
+  import LazyRulebook from '$lib/catalog/LazyRulebook.svelte';
   import { gameClients } from '$lib/games';
 
   /**
@@ -139,7 +139,7 @@
         {chooseSeat}
         {...boardProps}
       >
-        {#snippet rulesContent()}<Rulebook {game} />{/snippet}
+        {#snippet rulesContent()}<LazyRulebook {game} />{/snippet}
         {#snippet settingsContent()}<nav class="practice-controls">
             <a href="/">{m.back()}</a>
             {#if scenarios.length > 1}<select

@@ -12,10 +12,8 @@
     session,
   } from '$lib/session.svelte';
   import BoxArt from '$lib/catalog/BoxArt.svelte';
-  import SummaryStep from '$lib/catalog/SummaryStep.svelte';
-  import Rulebook from '$lib/catalog/Rulebook.svelte';
+  import LazyRulebook from '$lib/catalog/LazyRulebook.svelte';
   import { finishRecovery, recoveredRulebook } from '$lib/catalog/recovery';
-  import { summaries, loops } from '$lib/catalog/summaries';
   import type { GameId } from '$lib/catalog/types';
   import { joinRequest, type Panel } from '$lib/home/state.svelte';
   import { theme } from '$lib/theme.svelte';
@@ -265,27 +263,29 @@
         >{/if}
     </form>
   {:else if panel === 'summary'}
-    <div class="summary-heading">
-      <div class="small-cover"><BoxArt game={selected} /></div>
-      <div>
-        <h2 id="library-dialog-title">{game.name}</h2>
-        <p>{m.players({ min: game.minPlayers, max: game.maxPlayers })}</p>
+    {#await Promise.all( [import('$lib/catalog/summaries'), import('$lib/catalog/SummaryStep.svelte')] ) then [{ summaries, loops }, { default: SummaryStep }]}
+      <div class="summary-heading">
+        <div class="small-cover"><BoxArt game={selected} /></div>
+        <div>
+          <h2 id="library-dialog-title">{game.name}</h2>
+          <p>{m.players({ min: game.minPlayers, max: game.maxPlayers })}</p>
+        </div>
       </div>
-    </div>
-    <p class="summary-prose">{summaries[selected]()}</p>
-    <h3>{m.library_summary_loop()}</h3>
-    <ol class="loop">
-      {#each loops[selected] as step, i}<li>
-          <SummaryStep game={selected} step={i} /><small>0{i + 1}</small
-          >{step()}
-        </li>{/each}
-    </ol>
-    <div class="summary-actions">
-      <button class="solid" onclick={() => open('start')}
-        >{m.library_start()}</button
-      ><button onclick={() => open('rules')}>{m.library_read_rules()}</button>
-    </div>
-  {:else if panel === 'rules'}<Rulebook game={selected} />{/if}
+      <p class="summary-prose">{summaries[selected]()}</p>
+      <h3>{m.library_summary_loop()}</h3>
+      <ol class="loop">
+        {#each loops[selected] as step, i}<li>
+            <SummaryStep game={selected} step={i} /><small>0{i + 1}</small
+            >{step()}
+          </li>{/each}
+      </ol>
+      <div class="summary-actions">
+        <button class="solid" onclick={() => open('start')}
+          >{m.library_start()}</button
+        ><button onclick={() => open('rules')}>{m.library_read_rules()}</button>
+      </div>
+    {/await}
+  {:else if panel === 'rules'}<LazyRulebook game={selected} />{/if}
 </dialog>
 
 <style>
