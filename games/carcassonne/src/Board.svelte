@@ -100,17 +100,42 @@
     width = $state(800),
     height = $state(600);
   let map: SVGSVGElement;
+  let mapRect: DOMRect | null = null;
+  const boardDefs = $props.id();
   let spacePan = $state(false),
     supplyOpen = $state(false);
   const camera = $derived({ x: cx, y: cy, scale });
+  const showDetail = $derived(scale >= 0.45);
   const space = $derived(tableSpace(width, height));
   const cameraTransform = $derived(
     `translate(${space.anchor.x} ${space.anchor.y}) scale(${scale}) ${groundMatrix} translate(${-cx} ${-cy})`,
   );
+  // Coalesce high-frequency pointermove/wheel camera changes into one update per animation frame.
+  let pendingCamera: { x: number; y: number; scale: number } | null = null;
+  let cameraFrame = 0;
+  function commitCamera() {
+    cameraFrame = 0;
+    if (!pendingCamera) return;
+    cx = pendingCamera.x;
+    cy = pendingCamera.y;
+    scale = pendingCamera.scale;
+    pendingCamera = null;
+  }
+  function scheduleCamera(next: { x: number; y: number; scale: number }) {
+    pendingCamera = next;
+    if (!cameraFrame) cameraFrame = requestAnimationFrame(commitCamera);
+  }
+  function currentCamera() {
+    return pendingCamera ?? { x: cx, y: cy, scale };
+  }
   function pan(dx: number, dy: number) {
-    const delta = unproject({ x: dx / scale, y: dy / scale });
-    cx -= delta.x;
-    cy -= delta.y;
+    const cur = currentCamera();
+    const delta = unproject({ x: dx / cur.scale, y: dy / cur.scale });
+    scheduleCamera({
+      x: cur.x - delta.x,
+      y: cur.y - delta.y,
+      scale: cur.scale,
+    });
   }
   let settings = $state(false);
   const classicAudio = tableAudio(),
@@ -207,25 +232,55 @@
         ),
     ),
   );
-  function cityStates(k: string, id: string): CityState[] {
-    return tiles[id].regions
-      .filter((r) => r.kind === 'city')
-      .map((r) => {
-        const f = byNode.get(node(k, r.id));
-        return {
+  const recentSet = $derived(new Set(recent));
+  const risingSet = $derived(new Set(rising));
+  const figuresByTile = $derived.by(() => {
+    const map = new Map<string, Figure[]>();
+    for (const f of p.figures) {
+      let list = map.get(f.tile);
+      if (!list) {
+        list = [];
+        map.set(f.tile, list);
+      }
+      list.push(f);
+    }
+    return map;
+  });
+  const playerIndexById = $derived(
+    new Map(p.players.map((id, i) => [id, i] as const)),
+  );
+  const cityStatesByTile = $derived.by(() => {
+    const map = new Map<string, CityState[]>();
+    for (const [k, tile] of Object.entries(p.board)) {
+      const list: CityState[] = [];
+      for (const r of tiles[tile.id].regions) {
+        if (r.kind !== 'city') continue;
+        const ref = node(k, r.id);
+        const f = byNode.get(ref);
+        list.push({
           region: r.id,
           complete: !!f?.complete,
-          keep: keeps.has(node(k, r.id)),
-          rising: !!f && rising.includes(f.id),
-        };
+          keep: keeps.has(ref),
+          rising: !!f && risingSet.has(f.id),
+        });
+      }
+      map.set(k, list);
+    }
+    return map;
+  });
+  const monasteryByTile = $derived.by(() => {
+    const map = new Map<string, { complete: boolean; rising: boolean }>();
+    for (const [k, tile] of Object.entries(p.board)) {
+      const r = tiles[tile.id].regions.find((v) => v.kind === 'monastery');
+      if (!r) continue;
+      const f = byNode.get(node(k, r.id));
+      map.set(k, {
+        complete: !!f?.complete,
+        rising: !!f && risingSet.has(f.id),
       });
-  }
-  function monasteryState(k: string, id: string) {
-    const r = tiles[id].regions.find((r) => r.kind === 'monastery');
-    if (!r) return null;
-    const f = byNode.get(node(k, r.id));
-    return { complete: !!f?.complete, rising: !!f && rising.includes(f.id) };
-  }
+    }
+    return map;
+  });
   let receipts = $state<
     {
       id: number;
@@ -268,6 +323,8 @@
       ? (byNode.get(selected) ?? features.find((f) => f.id === selected))
       : undefined,
   );
+  const featureTiles = $derived(feature ? new Set(feature.tiles) : null);
+  const featureNodes = $derived(feature ? new Set(feature.nodes) : null);
   const overviewPlayers = $derived(
     playerOverviews(
       p,
@@ -343,19 +400,27 @@
     cy = v.y * 100 + 50;
   }
   function zoom(factor: number, x = space.anchor.x, y = space.anchor.y) {
-    const next = zoomAt(camera, space.anchor, { x, y }, factor);
-    cx = next.x;
-    cy = next.y;
-    scale = next.scale;
+    const next = zoomAt(currentCamera(), space.anchor, { x, y }, factor);
+    scheduleCamera(next);
   }
   function focus(k: string | null) {
     if (!k) return;
+    if (cameraFrame) {
+      cancelAnimationFrame(cameraFrame);
+      cameraFrame = 0;
+      pendingCamera = null;
+    }
     const [x, y] = k.split(',').map(Number);
     cx = x * 100 + 50;
     cy = y * 100 + 50;
     scale = Math.max(scale, 1.1);
   }
   function fit() {
+    if (cameraFrame) {
+      cancelAnimationFrame(cameraFrame);
+      cameraFrame = 0;
+      pendingCamera = null;
+    }
     const next = fitCamera(Object.values(p.board), width, height);
     cx = next.x;
     cy = next.y;
@@ -377,6 +442,7 @@
     }
     if (drag || e.button !== 0) return;
     unlock();
+    mapRect = map.getBoundingClientRect();
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     start = { x: e.clientX, y: e.clientY };
     dragged = spacePan || pointers.size > 1;
@@ -400,7 +466,7 @@
         previous[0].x - previous[1].x,
         previous[0].y - previous[1].y,
       );
-      const r = map.getBoundingClientRect();
+      const r = mapRect ?? (mapRect = map.getBoundingClientRect());
       pan(dx / 2, dy / 2);
       if (previousDistance)
         zoom(
@@ -639,6 +705,7 @@
     const observer = new ResizeObserver((entries) => {
       width = entries[0].contentRect.width;
       height = entries[0].contentRect.height;
+      mapRect = null;
       if (firstSize) {
         firstSize = false;
         resetCamera();
@@ -647,6 +714,7 @@
     observer.observe(map);
     return () => {
       observer.disconnect();
+      if (cameraFrame) cancelAnimationFrame(cameraFrame);
       audio.close();
       clearTimeout(risingTimer);
       clearTimeout(recentTimer);
@@ -903,7 +971,7 @@
       }}
       onwheel={(e) => {
         e.preventDefault();
-        const r = map.getBoundingClientRect();
+        const r = mapRect ?? (mapRect = map.getBoundingClientRect());
         zoom(
           Math.exp(-e.deltaY * 0.0015),
           e.clientX - r.left,
@@ -911,10 +979,54 @@
         );
       }}
     >
+      {#if !pixel}<defs>
+          <clipPath id={`${boardDefs}-edge`}
+            ><rect x=".6" y=".6" width="98.8" height="98.8" rx=".7" /></clipPath
+          >
+          <clipPath id={`${boardDefs}-inside`}
+            ><rect x="2.5" y="2.5" width="95" height="95" /></clipPath
+          >
+          <pattern
+            id={`${boardDefs}-town`}
+            width="100"
+            height="100"
+            patternUnits="userSpaceOnUse"
+          >
+            <image
+              href="/games/carcassonne/town.webp"
+              width="100"
+              height="100"
+            />
+          </pattern>
+          <pattern
+            id={`${boardDefs}-earth`}
+            width="32"
+            height="32"
+            patternUnits="userSpaceOnUse"
+            ><image
+              href="/games/carcassonne/earth.webp"
+              width="32"
+              height="32"
+            /></pattern
+          >
+          <linearGradient id={`${boardDefs}-water`} x2="1" y2="1">
+            <stop stop-color="#3a78ad" /><stop
+              offset=".5"
+              stop-color="#6aaedb"
+            /><stop offset="1" stop-color="#346c9c" />
+          </linearGradient>
+          <linearGradient id={`${boardDefs}-edge-light`} x2=".4" y2="1">
+            <stop stop-color="#fff4bc" stop-opacity=".5" /><stop
+              offset=".6"
+              stop-color="#302213"
+              stop-opacity="0"
+            /><stop offset="1" stop-color="#21170c" stop-opacity=".6" />
+          </linearGradient>
+        </defs>{/if}
       <g class="board-plane" transform={cameraTransform}>
         {#each rowOrder as [k, tile] (k)}<g
             transform={`translate(${tile.x * 100} ${tile.y * 100})`}
-            class:landed={recent.includes(k)}
+            class:landed={recentSet.has(k)}
           >
             <rect
               x="2"
@@ -939,12 +1051,13 @@
                 {pixel}
                 x={tile.x}
                 y={tile.y}
+                defsPrefix={boardDefs}
               /></g
             >
-            {#if feature?.tiles.includes(k)}<g
+            {#if featureTiles?.has(k)}<g
                 transform={`rotate(${tile.rotation * 90} 50 50)`}
                 pointer-events="none"
-                >{#each tiles[tile.id].regions.filter( (r) => feature!.nodes.includes(node(k, r.id)) ) as r}{#if r.kind === 'city'}<path
+                >{#each tiles[tile.id].regions.filter( (r) => featureNodes!.has(node(k, r.id)) ) as r}{#if r.kind === 'city'}<path
                       d={cityPath(r)}
                       fill="#ffebaa"
                       fill-opacity=".35"
@@ -1015,23 +1128,24 @@
           </g>{/each}
         {#each depthOrder as [k, tile] (k)}<g
             transform={`translate(${tile.x * 100} ${tile.y * 100})`}
-            class:landed={recent.includes(k)}
+            class:landed={recentSet.has(k)}
             ><Elevation
               id={tile.id}
               rotation={tile.rotation}
               tileKey={k}
-              cities={cityStates(k, tile.id)}
-              monastery={monasteryState(k, tile.id)}
-              detail={scale >= 0.45}
+              cities={cityStatesByTile.get(k) ?? []}
+              monastery={monasteryByTile.get(k) ?? null}
+              detail={showDetail}
               {pixel}
+              defsPrefix={boardDefs}
             />
-            {#each p.figures.filter((f) => f.tile === k) as f, i}
+            {#each figuresByTile.get(k) ?? [] as f, i}
               {@const r = tiles[tile.id].regions.find(
                 (r) => r.id === f.region,
               )!}{@const a = rotatePoint(
                 r.anchor,
                 tile.rotation,
-              )}{@const index = p.players.indexOf(f.owner)}
+              )}{@const index = playerIndexById.get(f.owner) ?? 0}
               <g
                 transform={`translate(${a[0] + (i % 2) * 4} ${a[1]}) ${uprightMatrix} rotate(${r.kind === 'field' ? 75 : 0}) scale(${f.type === 'large' ? 1.75 : 1.3})`}
                 class="figure"

@@ -28,6 +28,7 @@
     monastery = null,
     detail = true,
     pixel = false,
+    defsPrefix,
   }: {
     id: string;
     rotation: number;
@@ -37,6 +38,7 @@
     detail?: boolean;
     /** 8-bit skin: raster walls and pixel sprites at the sprite grid. */
     pixel?: boolean;
+    defsPrefix?: string;
   } = $props();
   const walls = $derived(
     pixel && cities.length
@@ -47,7 +49,8 @@
         )
       : '',
   );
-  const uid = $props.id();
+  const localId = $props.id();
+  const uid = $derived(defsPrefix ?? localId);
   const tile = $derived(tiles[id]);
   // Walls are extruded inside the rotated tile, so undo the rotation on lift.
   const up = $derived.by(() => {
@@ -96,12 +99,12 @@
   const smoke = $derived(hashStream(`${tileKey}/smoke`)() < 0.5);
 </script>
 
-<g class="elevation" data-elevation-tile={tileKey}>
-  <defs
-    ><clipPath id={`${uid}-inside`}
-      ><rect x="2.5" y="2.5" width="95" height="95" /></clipPath
-    ></defs
-  >
+<g class="elevation" class:pixel data-elevation-tile={tileKey}>
+  {#if !defsPrefix}<defs
+      ><clipPath id={`${uid}-inside`}
+        ><rect x="2.5" y="2.5" width="95" height="95" /></clipPath
+      ></defs
+    >{/if}
   {#if pixel}{#if walls}<image
         href={walls}
         width="100"
@@ -302,13 +305,13 @@
     image-rendering: pixelated;
   }
   /* 8-bit motion: stepped rise, one-pixel sway, square smoke puffs. */
-  :global(.motion) .rising .rise:has(.px-sprite) {
+  :global(.motion) .pixel .rising .rise {
     animation: build-rise 0.6s steps(4, jump-end) var(--d) backwards;
   }
   :global(.motion) .px-walls.rising {
     animation: wall-rise 0.5s steps(3, jump-end) backwards;
   }
-  :global(.motion) .sway:has(.px-sprite) {
+  :global(.motion) .pixel .sway {
     animation: px-sway 1.6s steps(1, jump-end) var(--phase) infinite;
   }
   .px-smoke rect {

@@ -9,6 +9,7 @@
     pixel = false,
     x = 0,
     y = 0,
+    defsPrefix,
   }: {
     id: string;
     rotation?: number;
@@ -16,18 +17,23 @@
     pixel?: boolean;
     x?: number;
     y?: number;
+    /** Shared parent <defs> prefix to avoid duplicating <pattern>/<clipPath> per tile. */
+    defsPrefix?: string;
   } = $props();
   $effect(() => {
     if (pixel) void loadPixelArt();
   });
   const raster = $derived(pixel ? tileImage(id, rotation, x, y) : '');
-  const uid = $props.id();
+  const localId = $props.id();
+  const uid = $derived(defsPrefix ?? localId);
   const tile = $derived(tiles[id]);
   const cities = $derived(tile.regions.filter((r) => r.kind === 'city'));
   const roads = $derived(tile.regions.filter((r) => r.kind === 'road'));
+  const rivers = $derived(tile.regions.filter((r) => r.kind === 'river'));
   const variation = $derived([...id].reduce((n, c) => n + c.charCodeAt(0), 0));
   const art = '/games/carcassonne/';
   const patch = $derived(decal(id));
+  const bridgeList = $derived(bridges(id));
 </script>
 
 {#if pixel}<g data-tile-art={id} class="px-tile"
@@ -38,42 +44,42 @@
         preserveAspectRatio="none"
       />{:else}<rect width="100" height="100" fill="#4f8a34" />{/if}</g
   >{:else}<g transform={`rotate(${rotation * 90} 50 50)`} data-tile-art={id}>
-    <defs>
-      <clipPath id={`${uid}-edge`}
-        ><rect x=".6" y=".6" width="98.8" height="98.8" rx=".7" /></clipPath
-      >
-      <clipPath id={`${uid}-inside`}
-        ><rect x="2.5" y="2.5" width="95" height="95" /></clipPath
-      >
-      <pattern
-        id={`${uid}-town`}
-        width="100"
-        height="100"
-        patternUnits="userSpaceOnUse"
-      >
-        <image href={`${art}town.webp`} width="100" height="100" />
-      </pattern>
-      <pattern
-        id={`${uid}-earth`}
-        width="32"
-        height="32"
-        patternUnits="userSpaceOnUse"
-        ><image href={`${art}earth.webp`} width="32" height="32" /></pattern
-      >
-      <linearGradient id={`${uid}-water`} x2="1" y2="1">
-        <stop stop-color="#3a78ad" /><stop
-          offset=".5"
-          stop-color="#6aaedb"
-        /><stop offset="1" stop-color="#346c9c" />
-      </linearGradient>
-      <linearGradient id={`${uid}-edge-light`} x2=".4" y2="1">
-        <stop stop-color="#fff4bc" stop-opacity=".5" /><stop
-          offset=".6"
-          stop-color="#302213"
-          stop-opacity="0"
-        /><stop offset="1" stop-color="#21170c" stop-opacity=".6" />
-      </linearGradient>
-    </defs>
+    {#if !defsPrefix}<defs>
+        <clipPath id={`${uid}-edge`}
+          ><rect x=".6" y=".6" width="98.8" height="98.8" rx=".7" /></clipPath
+        >
+        <clipPath id={`${uid}-inside`}
+          ><rect x="2.5" y="2.5" width="95" height="95" /></clipPath
+        >
+        <pattern
+          id={`${uid}-town`}
+          width="100"
+          height="100"
+          patternUnits="userSpaceOnUse"
+        >
+          <image href={`${art}town.webp`} width="100" height="100" />
+        </pattern>
+        <pattern
+          id={`${uid}-earth`}
+          width="32"
+          height="32"
+          patternUnits="userSpaceOnUse"
+          ><image href={`${art}earth.webp`} width="32" height="32" /></pattern
+        >
+        <linearGradient id={`${uid}-water`} x2="1" y2="1">
+          <stop stop-color="#3a78ad" /><stop
+            offset=".5"
+            stop-color="#6aaedb"
+          /><stop offset="1" stop-color="#346c9c" />
+        </linearGradient>
+        <linearGradient id={`${uid}-edge-light`} x2=".4" y2="1">
+          <stop stop-color="#fff4bc" stop-opacity=".5" /><stop
+            offset=".6"
+            stop-color="#302213"
+            stop-opacity="0"
+          /><stop offset="1" stop-color="#21170c" stop-opacity=".6" />
+        </linearGradient>
+      </defs>{/if}
     <rect x=".5" y="1.5" width="99" height="100" rx="1" fill="#413321" />
     <g clip-path={`url(#${uid}-edge)`}>
       <image
@@ -90,30 +96,31 @@
           height={patch.size}
           opacity=".92"
         />{/if}
-      {#each tile.regions.filter((r) => r.kind === 'river') as r}
+      {#each rivers as r}
+        {@const d = roadPath(r)}
         <path
-          d={roadPath(r)}
+          {d}
           stroke="#4b5f2c"
           stroke-width="23"
           fill="none"
           stroke-linecap="round"
         />
         <path
-          d={roadPath(r)}
+          {d}
           stroke="#d6c38c"
           stroke-width="20"
           fill="none"
           stroke-linecap="round"
         />
         <path
-          d={roadPath(r)}
+          {d}
           stroke={`url(#${uid}-water)`}
           stroke-width="16"
           fill="none"
           stroke-linecap="round"
         />
         <path
-          d={roadPath(r)}
+          {d}
           class="flow"
           stroke="#d8ede0"
           stroke-width=".6"
@@ -122,7 +129,7 @@
           opacity=".75"
         />
         <path
-          d={roadPath(r)}
+          {d}
           class="flow slow"
           stroke="#eef8f0"
           stroke-width="1.4"
@@ -143,37 +150,28 @@
           />{/if}
       {/each}
       {#each cities as r}
-        <path d={cityPath(r)} fill={`url(#${uid}-town)`} />
+        {@const d = cityPath(r)}
+        <path {d} fill={`url(#${uid}-town)`} />
         <g clip-path={`url(#${uid}-inside)`}>
           <path
-            d={cityPath(r)}
+            {d}
             fill="none"
             stroke="#302b1d"
             stroke-width="5.2"
             opacity=".65"
             transform="translate(.5 1.4)"
           />
+          <path {d} fill="none" stroke="#9d9277" stroke-width="4.2" />
+          <path {d} fill="none" stroke="#ddd5b6" stroke-width="2.8" />
           <path
-            d={cityPath(r)}
-            fill="none"
-            stroke="#9d9277"
-            stroke-width="4.2"
-          />
-          <path
-            d={cityPath(r)}
-            fill="none"
-            stroke="#ddd5b6"
-            stroke-width="2.8"
-          />
-          <path
-            d={cityPath(r)}
+            {d}
             fill="none"
             stroke="#796f57"
             stroke-width="2.8"
             stroke-dasharray=".5 2"
           />
           <path
-            d={cityPath(r)}
+            {d}
             fill="none"
             stroke="#f1e4ba"
             stroke-width="1.2"
@@ -182,42 +180,28 @@
         </g>
       {/each}
       {#each roads as r, i}
+        {@const d = roadPath(r)}
         {#if i > 0 && r.ports.length === 2 && roads.some((v) => v !== r && v.ports.length === 2)}
-          <path
-            d={roadPath(r)}
-            stroke="#342d20"
-            stroke-width="14"
-            fill="none"
-          />
+          <path {d} stroke="#342d20" stroke-width="14" fill="none" />
         {/if}
         <path
-          d={roadPath(r)}
+          {d}
           stroke="#5d5a2c"
           stroke-width="12"
           stroke-opacity=".45"
           fill="none"
         />
+        <path {d} stroke="#b39a62" stroke-width="10.5" fill="none" />
+        <path {d} stroke={`url(#${uid}-earth)`} stroke-width="9" fill="none" />
         <path
-          d={roadPath(r)}
-          stroke="#b39a62"
-          stroke-width="10.5"
-          fill="none"
-        />
-        <path
-          d={roadPath(r)}
-          stroke={`url(#${uid}-earth)`}
-          stroke-width="9"
-          fill="none"
-        />
-        <path
-          d={roadPath(r)}
+          {d}
           stroke="#c99e58"
           stroke-width="9"
           stroke-opacity=".5"
           fill="none"
         />
         <path
-          d={roadPath(r)}
+          {d}
           stroke="#fff1c7"
           stroke-width=".5"
           stroke-dasharray="2 3 7 4"
@@ -243,7 +227,7 @@
             />
           </g>{/if}
       {/each}
-      {#each bridges(id) as b}<g
+      {#each bridgeList as b}<g
           transform={`translate(${b.x} ${b.y}) rotate(${b.angle})`}
           class="bridge"
         >
