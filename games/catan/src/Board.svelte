@@ -431,11 +431,6 @@
     developmentOpen = '';
     targetPlayer = '';
   });
-  $effect(() => {
-    void view;
-    pending = null;
-    showPlacements = false;
-  });
   let showPlacements = $state(false);
   let selected = $state<'BUILD_ROAD' | 'BUILD_SETTLEMENT' | 'BUILD_CITY'>(
       'BUILD_SETTLEMENT',
@@ -447,6 +442,19 @@
     priv = $derived(view.private),
     board = $derived(pub.board),
     legal = $derived(priv.legalActions);
+  // Reset the in-progress placement only when the legal placements change (my own action or turn).
+  // Keying on `view` wiped it on every snapshot: joins, reconnects and opponents' trade offers.
+  const placementKey = $derived(
+    legal
+      .filter(isPlacement)
+      .map((a) => a.type + ':' + targetId(a))
+      .join(),
+  );
+  $effect(() => {
+    void placementKey;
+    pending = null;
+    showPlacements = false;
+  });
   const hexPolygons = $derived(
     board.hexes.map((h) =>
       h.vertices.map((v: number) => point(v).join(',')).join(' '),

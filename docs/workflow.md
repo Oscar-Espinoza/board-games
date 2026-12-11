@@ -29,7 +29,7 @@ Reuse these before writing new plumbing:
 
 ## Svelte conventions
 
-Svelte 5 runes only (`compilerOptions.runes` is enforced). Prefer `$derived` over `$effect`; effects are for DOM/audio/network side effects. Move `.filter`/`.sort` out of templates into `$derived`. Keep animations to `transform`/`opacity` and avoid per-element CSS `filter` on large lists.
+Svelte 5 runes only (`compilerOptions.runes` is enforced). Prefer `$derived` over `$effect`; effects are for DOM/audio/network side effects. Move `.filter`/`.sort` out of templates into `$derived`. Keep animations to `transform`/`opacity` and avoid per-element CSS `filter` on large lists. Never key an `$effect` on a whole `view`/snapshot object (`void view`): the server republishes on joins, reconnects and opponents' trade offers, which would wipe the player's in-progress choice. Key resets on primitives (revision, phase, a derived string of what the player is choosing from). `no-svelte-effect-whole-view` in the guardrails hook flags it.
 
 ## Adding a game
 

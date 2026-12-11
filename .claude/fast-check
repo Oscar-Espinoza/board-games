@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Fast check on the files an agent touched (the Stop hook in ~/.config/claude-guardrails runs it with their repo-relative
+# paths; by hand: .claude/fast-check games/catan/src/Board.svelte). Prettier and eslint run on those files only. The type
+# checkers can't take a file list, so they run once, and only when a .ts or .svelte file was touched. Whole-repo gates are
+# `bun run check`, `bun run build` and `bun run budget`; CI runs them on every push.
+set -u
+cd "$(dirname "$0")/.."
+[ -d node_modules ] || { echo "node_modules is missing: run bun install" >&2; exit 0; }
+fail=0
+note() { printf '\n== %s\n' "$1"; }
+
+fmt=() lint=() types=0
+for f in "$@"; do
+  f="${f#"$PWD"/}"; f="${f#./}"
+  [ -f "$f" ] || continue
+  case "$f" in
+    docs/reports/*|packages/shared/src/paraglide/*|*/build/*|*/dist/*|*/.svelte-kit/*) continue ;;
+  esac
+  case "$f" in
+    *.ts|*.svelte) lint+=("$f"); fmt+=("$f"); types=1 ;;
+    *.js|*.mjs|*.css|*.json|*.md) fmt+=("$f") ;;
+  esac
+done
+
+if [ ${#fmt[@]} -gt 0 ]; then
+  note "prettier (${#fmt[@]} files)"
+  bun --bun prettier --check --log-level warn "${fmt[@]}" || { echo "fix: bun run format"; fail=1; }
+fi
+if [ ${#lint[@]} -gt 0 ]; then
+  note "eslint (${#lint[@]} files)"
+  bunx eslint --quiet --no-warn-ignored "${lint[@]}" || fail=1
+fi
+if [ "$types" = 1 ]; then
+  note "bun run check (svelte-check + tsc)"
+  out=$(bun run check 2>&1) || { printf '%s\n' "$out" | grep -E "ERROR|error" | head -30; fail=1; }
+fi
+exit $fail

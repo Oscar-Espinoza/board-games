@@ -225,7 +225,7 @@ export class DominoGame {
     this.myTurn && !this.pending && this.selected !== null,
   );
   pick = (id: number) => {
-    this.audio.unlock();
+    void this.audio.unlock();
     if (!this.myTurn || !this.playable.has(id)) return;
     this.selected = this.selected === id ? null : id;
     this.chosenEnd = null;
@@ -252,7 +252,7 @@ export class DominoGame {
   #frame = 0;
   startCharge = (at: End) => {
     if (!this.ready || this.charging || !this.options.includes(at)) return;
-    this.audio.unlock();
+    void this.audio.unlock();
     this.chosenEnd = at;
     this.charging = true;
     this.#started = performance.now();
@@ -285,7 +285,7 @@ export class DominoGame {
     this.charge = 0;
   };
   act = (action: Action) => {
-    this.audio.unlock();
+    void this.audio.unlock();
     this.props.send(action);
     if (action.type === 'PLAY') {
       this.selected = null;
@@ -310,7 +310,7 @@ export class DominoGame {
   setSound = (on: boolean) => {
     this.preferences.sound = on;
     if (!on) this.audio.stop();
-    this.audio.unlock();
+    void this.audio.unlock();
   };
 
   editing = $state<0 | 1 | null>(null);

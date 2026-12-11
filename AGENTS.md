@@ -2,7 +2,7 @@
 
 Bun + TypeScript workspace: a SvelteKit static SPA (`apps/web`) and a Bun/Socket.IO server (`apps/server`) with authoritative in-memory rooms for UNO, Catan, Carcassonne, Azul, Codenames, Sushi Go Party, Little Secret and Dominó (`games/*`). English/Spanish via Paraglide (`packages/shared/messages`). No database, accounts, Wasm or WebRTC.
 
-Side project — move fast: no tests. Validate with `bun run check` and `bun run build`. Commands: `bun install`, `bun run dev`, `bun run build`, `bun run start`, `bun run format`.
+Side project — move fast: no tests. Validate with `bun run check`, `bun run lint`, `bun run build` and `bun run budget` (first-load size per route). `.claude/fast-check <files>` is the quick version for touched files. Commands: `bun install`, `bun run dev`, `bun run build`, `bun run start`, `bun run format`.
 
 ## Rules
 

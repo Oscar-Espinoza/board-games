@@ -13,14 +13,19 @@
     "check": "bun run --filter @board-games/web check && bun --bun tsc --noEmit",
     "format": "bun --bun prettier --write .",
     "format:check": "bun --bun prettier --check .",
-    "lab:codenames": "bun packages/jev-lab/src/codenames/run.ts"
+    "lab:codenames": "bun packages/jev-lab/src/codenames/run.ts",
+    "lint": "bunx eslint --quiet .",
+    "budget": "bun scripts/budget.mjs"
   },
   "devDependencies": {
     "@types/bun": "^1.4.2",
     "@types/node": "^24.0.0",
+    "eslint": "^9.39.5",
+    "eslint-plugin-svelte": "^3.24.1",
     "prettier": "3.9.8",
     "prettier-plugin-svelte": "^4.1.1",
-    "typescript": "^5.9.0"
+    "typescript": "^5.9.0",
+    "typescript-eslint": "^8.75.0"
   },
   "workspaces": [
     "apps/*",
